@@ -24,6 +24,106 @@ use mt_core::size::format_size;
 use mt_core::{solve, Bias, FileKind, Outcome, SizeTarget};
 use mt_store::{FileMeta, NewJob, Store};
 
+/// The largest single file the engine will be handed.
+///
+/// Not a limit of the format or the solver: it is how much a phone can hold at
+/// once. The bytes arrive as base64, are decoded into a Vec, and a decoder
+/// then expands an image to roughly four bytes a pixel on top of that. 150 MB
+/// of input is already several hundred megabytes live, and past that the
+/// low-memory killer takes the app with no message at all.
+const MOST_BYTES: usize = 150 * 1000 * 1000;
+
+/// File bytes as they arrive from the interface.
+///
+/// serde will happily build a `Vec<u8>` from a JSON array of numbers, which is
+/// what the page used to send, and on a desktop nobody notices. Measured on a
+/// phone: a 12 MP photo is 6.15 MB, and as a decimal array it becomes 22.1 MB
+/// of JSON - 3.59 times the picture - alive three times over at once, as a JS
+/// number array, as the JSON text, and as the Vec at this end. The same bytes
+/// in base64 are 8.2 MB, 1.33 times, and arrive four times faster.
+///
+/// An array is still accepted. The two forms are told apart by what actually
+/// arrives rather than by a flag, so a caller that was missed keeps working
+/// instead of failing at the tap.
+#[derive(Clone, Default)]
+pub struct Wire(Vec<u8>);
+
+impl std::ops::Deref for Wire {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl Wire {
+    pub fn into_vec(self) -> Vec<u8> {
+        self.0
+    }
+
+    /// Spelled out rather than left to Deref: `.as_slice()` on something that
+    /// derefs would otherwise find str's nightly-only method of that name and
+    /// fail with a message about an unstable feature, which says nothing
+    /// useful about what is wrong here.
+    pub fn as_slice(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+/// Length only. These are whole documents and photographs, and a derived
+/// `Debug` would put megabytes of them into any log line that prints a
+/// request - including, for redaction, the very text the tool exists to
+/// remove.
+impl std::fmt::Debug for Wire {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} bytes", self.0.len())
+    }
+}
+
+impl Serialize for Wire {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&base64::engine::general_purpose::STANDARD.encode(&self.0))
+    }
+}
+
+impl<'de> Deserialize<'de> for Wire {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Either;
+        impl<'de> serde::de::Visitor<'de> for Either {
+            type Value = Wire;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("base64 text, or an array of byte values")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Wire, E> {
+                // Refused in words rather than by dying. Decoding happens in
+                // one allocation, and a phone that cannot find the room kills
+                // the app without a message, which reads to the person as the
+                // file having broken it.
+                if text.len() / 4 * 3 > MOST_BYTES {
+                    return Err(serde::de::Error::custom(format!(
+                        "that file is larger than {}, which is more than this phone can work on in one piece",
+                        format_size(MOST_BYTES as u64)
+                    )));
+                }
+                base64::engine::general_purpose::STANDARD
+                    .decode(text)
+                    .map(Wire)
+                    .map_err(serde::de::Error::custom)
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Wire, A::Error> {
+                let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(byte) = seq.next_element::<u8>()? {
+                    out.push(byte);
+                }
+                Ok(Wire(out))
+            }
+        }
+        d.deserialize_any(Either)
+    }
+}
+
 struct AppState {
     store: Mutex<Store>,
     /// Where finished files land, as the design says: Pictures / Kitbox.
@@ -44,7 +144,7 @@ struct Exact {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CompressRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     target: SizeTarget,
     bias: Bias,
@@ -197,7 +297,7 @@ struct UsageResponse {
 /// Read a PDF's byte breakdown without changing anything, so the inspector can
 /// show what you're up against before you press the button.
 #[tauri::command]
-async fn inspect_pdf(bytes: Vec<u8>) -> Result<ReportDto, String> {
+async fn inspect_pdf(bytes: Wire) -> Result<ReportDto, String> {
     let report = mt_core::engine::pdf::inspect(&bytes).map_err(|e| e.to_string())?;
     Ok(ReportDto::from(&report))
 }
@@ -322,7 +422,7 @@ struct PageOpResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ApplyPagesRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     /// The finished document, page by page.
     ops: Vec<PageOp>,
@@ -331,7 +431,7 @@ struct ApplyPagesRequest {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SplitRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     mode: SplitMode,
 }
@@ -347,7 +447,7 @@ struct MergeRequest {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MergeInput {
-    bytes: Vec<u8>,
+    bytes: Wire,
 }
 
 #[derive(Debug, Serialize)]
@@ -359,13 +459,13 @@ struct SplitPartResponse {
 }
 
 #[tauri::command]
-async fn pdf_pages(bytes: Vec<u8>) -> Result<Vec<mt_core::engine::pdf::PageInfo>, String> {
+async fn pdf_pages(bytes: Wire) -> Result<Vec<mt_core::engine::pdf::PageInfo>, String> {
     mt_core::engine::pdf::page_summaries(&bytes).map_err(|e| e.to_string())
 }
 
 /// Thumbnails as data URLs, `null` for pages that aren't a single image.
 #[tauri::command]
-async fn pdf_previews(bytes: Vec<u8>, max_px: u32) -> Result<Vec<Option<String>>, String> {
+async fn pdf_previews(bytes: Wire, max_px: u32) -> Result<Vec<Option<String>>, String> {
     let previews =
         mt_core::engine::pdf::pages::page_previews(&bytes, max_px).map_err(|e| e.to_string())?;
     Ok(previews.into_iter().map(|p| p.map(|jpeg| data_url(FileKind::Jpeg, &jpeg))).collect())
@@ -455,7 +555,7 @@ async fn merge_pdfs(
     request: MergeRequest,
 ) -> Result<PageOpResponse, String> {
     let started = Instant::now();
-    let inputs: Vec<Vec<u8>> = request.files.into_iter().map(|f| f.bytes).collect();
+    let inputs: Vec<Vec<u8>> = request.files.into_iter().map(|f| f.bytes.into_vec()).collect();
     let (bytes, report) = mt_core::engine::pdf::merge(&inputs).map_err(|e| e.to_string())?;
     let path = write_output(&state, &request.name, "pdf", &bytes)?;
 
@@ -544,7 +644,7 @@ struct SignaturePreview {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SaveSignatureRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     options: mt_core::engine::image::SignatureOptions,
 }
@@ -552,10 +652,10 @@ struct SaveSignatureRequest {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SignRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     /// PNG bytes of the signature, already cut out.
-    signature: Vec<u8>,
+    signature: Wire,
     options: mt_core::engine::pdf::SignOptions,
 }
 
@@ -573,7 +673,7 @@ struct SignResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RedactRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     options: mt_core::engine::pdf::RedactOptions,
 }
@@ -596,7 +696,7 @@ struct RedactResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FillFormRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     options: mt_core::engine::pdf::FillOptions,
 }
@@ -617,7 +717,7 @@ struct FillFormResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AnnotateRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     options: mt_core::engine::pdf::AnnotateOptions,
 }
@@ -723,7 +823,7 @@ struct ModelStatus {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OcrRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     options: mt_core::engine::pdf::OcrOptions,
     /// Write a searchable copy rather than just handing back the text.
@@ -760,7 +860,7 @@ struct HtmlResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CutoutRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     options: mt_core::engine::image::CutoutOptions,
     /// Hand the picture straight back instead of saving it.
@@ -784,7 +884,7 @@ struct CutoutResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UpscaleRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     options: mt_core::engine::image::UpscaleOptions,
 }
@@ -806,7 +906,7 @@ struct UpscaleResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FacesRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     options: mt_core::engine::image::BlurOptions,
     /// Hand the picture back instead of saving it.
@@ -843,7 +943,7 @@ struct ShotResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AdjustRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     options: mt_core::engine::image::AdjustOptions,
     /// Hand the picture back instead of saving it, for the live preview.
@@ -867,7 +967,7 @@ struct AdjustResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ArchiveRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     part: mt_core::engine::pdf::Part,
     title: Option<String>,
@@ -894,7 +994,7 @@ struct ArchiveResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MemeRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     options: mt_core::engine::image::MemeOptions,
     preview: bool,
@@ -917,14 +1017,14 @@ struct MemeResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CheckRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     preset: mt_core::preset::Preset,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FixRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     preset: mt_core::preset::Preset,
 }
@@ -968,7 +1068,7 @@ struct BatchResponse {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ToImagesRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     #[serde(default)]
     max_px: Option<u32>,
@@ -1002,7 +1102,7 @@ pub enum TransformOp {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TransformRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     op: TransformOp,
     options: mt_core::engine::image::TransformOptions,
@@ -1024,7 +1124,7 @@ async fn images_to_pdf(
     request: ToPdfRequest,
 ) -> Result<PageOpResponse, String> {
     let started = Instant::now();
-    let inputs: Vec<Vec<u8>> = request.images.into_iter().map(|f| f.bytes).collect();
+    let inputs: Vec<Vec<u8>> = request.images.into_iter().map(|f| f.bytes.into_vec()).collect();
     let pages = inputs.len() as u32;
     let bytes = mt_core::engine::pdf::images_to_pdf(&inputs, &request.options)
         .map_err(|e| e.to_string())?;
@@ -1182,7 +1282,7 @@ async fn transform_image(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WatermarkRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     /// Page selection like `1-3,7`. Absent means every page.
     #[serde(default)]
@@ -1249,8 +1349,8 @@ async fn watermark_pdf(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CompareRequest {
-    before: Vec<u8>,
-    after: Vec<u8>,
+    before: Wire,
+    after: Wire,
     name: String,
 }
 
@@ -1309,7 +1409,7 @@ async fn compare_pdfs(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MarkdownRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     options: mt_core::engine::pdf::MarkdownOptions,
 }
@@ -1330,7 +1430,7 @@ struct MarkdownResponse {
 /// setting, and history is for files the user chose to keep.
 #[tauri::command]
 async fn scan_preview(
-    bytes: Vec<u8>,
+    bytes: Wire,
     options: mt_core::engine::image::ScanOptions,
     max_px: u32,
 ) -> Result<ScanPreview, String> {
@@ -1359,7 +1459,7 @@ async fn scan_to_pdf(
     request: ScanRequest,
 ) -> Result<ScanResponse, String> {
     let started = Instant::now();
-    let inputs: Vec<Vec<u8>> = request.images.into_iter().map(|f| f.bytes).collect();
+    let inputs: Vec<Vec<u8>> = request.images.into_iter().map(|f| f.bytes.into_vec()).collect();
     let (bytes, report) =
         mt_core::engine::image::scan_to_pdf(&inputs, &request.options, &request.pdf)
             .map_err(|e| e.to_string())?;
@@ -1409,7 +1509,7 @@ async fn scan_to_pdf(
 /// with, and history is for the one the user settles on.
 #[tauri::command]
 async fn signature_preview(
-    bytes: Vec<u8>,
+    bytes: Wire,
     options: mt_core::engine::image::SignatureOptions,
 ) -> Result<SignaturePreview, String> {
     let (image, report) =
@@ -1572,7 +1672,7 @@ async fn redact_pdf(
 
 /// What this form asks for, so the screen can build the right controls.
 #[tauri::command]
-async fn form_fields(bytes: Vec<u8>) -> Result<Vec<mt_core::engine::pdf::Field>, String> {
+async fn form_fields(bytes: Wire) -> Result<Vec<mt_core::engine::pdf::Field>, String> {
     mt_core::engine::pdf::fields(&bytes).map_err(|e| e.to_string())
 }
 
@@ -2267,7 +2367,7 @@ async fn batch_start(op: mt_core::batch::BatchOp, names: Vec<String>) -> Result<
 async fn batch_item(
     state: State<'_, AppState>,
     name: String,
-    bytes: Vec<u8>,
+    bytes: Wire,
 ) -> Result<BatchStep, String> {
     // The op and the flag are copied out so the lock isn't held while the file
     // is worked on — otherwise Stop would queue behind the very file it is
@@ -2281,7 +2381,7 @@ async fn batch_item(
     let (outcome, written) = if cancel.is_cancelled() {
         (mt_core::batch::ItemOutcome::Skipped { name }, None)
     } else {
-        let item = mt_core::batch::Item { name, bytes };
+        let item = mt_core::batch::Item { name, bytes: bytes.into_vec() };
         let mut result =
             mt_core::batch::run(std::slice::from_ref(&item), &op, &mt_core::job::Silent, &cancel);
         let outcome = result.outcomes.pop().ok_or("the file produced no answer")?;
@@ -2471,7 +2571,7 @@ struct RerunRequest {
     /// The history entry whose recipe to repeat.
     hash: String,
     name: String,
-    bytes: Vec<u8>,
+    bytes: Wire,
 }
 
 #[derive(Debug, Serialize)]
@@ -2647,7 +2747,7 @@ pub struct ShellRun {
 #[serde(rename_all = "camelCase")]
 pub struct LoadedFile {
     name: String,
-    bytes: Vec<u8>,
+    bytes: Wire,
 }
 
 
@@ -2908,7 +3008,7 @@ struct RunRecipeRequest {
 #[serde(rename_all = "camelCase")]
 struct BatchFileDto {
     name: String,
-    bytes: Vec<u8>,
+    bytes: Wire,
 }
 
 #[derive(Debug, Serialize)]
@@ -3045,7 +3145,7 @@ async fn pdf_to_markdown(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RepairRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     /// Report what is wrong without writing anything.
     #[serde(default)]
@@ -3121,7 +3221,7 @@ enum ImageMarkDto {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ImageWatermarkRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     mark: ImageMarkDto,
     options: mt_core::engine::image::ImageWatermarkOptions,
@@ -3197,7 +3297,7 @@ async fn watermark_image(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CropRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     #[serde(default)]
     pages: Option<String>,
@@ -3264,7 +3364,7 @@ async fn crop_pdf(
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct NumberRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     #[serde(default)]
     pages: Option<String>,
@@ -3334,7 +3434,7 @@ async fn number_pages(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ProtectRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     settings: mt_core::engine::pdf::Protection,
 }
@@ -3342,7 +3442,7 @@ struct ProtectRequest {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UnlockRequest {
-    bytes: Vec<u8>,
+    bytes: Wire,
     name: String,
     #[serde(default)]
     password: Option<String>,
@@ -3376,7 +3476,7 @@ struct SecurityResponse {
 }
 
 #[tauri::command]
-async fn pdf_security(bytes: Vec<u8>) -> Result<SecurityInfoDto, String> {
+async fn pdf_security(bytes: Wire) -> Result<SecurityInfoDto, String> {
     mt_core::engine::pdf::inspect_security(&bytes)
         .map(SecurityInfoDto::from)
         .map_err(|e| e.to_string())

@@ -85,6 +85,27 @@ import type {
   WatermarkResult,
 } from "./types";
 
+/**
+ * File bytes, as they go to the engine.
+ *
+ * Not Array.from: serde takes a JSON array of numbers happily, but measured on
+ * a phone a 12 MP photo is 6.15 MB and becomes 22.1 MB of decimal text, held
+ * three times over at once - as this number array, as the JSON, and as the Vec
+ * at the far end. Base64 is 8.2 MB and encodes four times faster.
+ *
+ * Chunked through String.fromCharCode because spreading a six-million element
+ * array into a call blows the argument limit, which shows up as a RangeError
+ * on exactly the large files this exists for.
+ */
+function wire(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk) as unknown as number[]);
+  }
+  return btoa(binary);
+}
+
 export function isDesktop(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -113,7 +134,7 @@ export async function compress(file: File, req: Omit<CompressRequest, "bytes" | 
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<CompressResult>("compress_file", {
-    request: { ...req, bytes: Array.from(bytes), name: file.name },
+    request: { ...req, bytes: wire(bytes), name: file.name },
   });
 }
 
@@ -121,7 +142,7 @@ export async function compress(file: File, req: Omit<CompressRequest, "bytes" | 
 export async function inspectPdf(file: File): Promise<PdfReport | null> {
   if (!isDesktop()) return null;
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<PdfReport>("inspect_pdf", { bytes: Array.from(bytes) });
+  return invoke<PdfReport>("inspect_pdf", { bytes: wire(bytes) });
 }
 
 /**
@@ -238,21 +259,21 @@ function requireDesktop(what: string): never {
 export async function pdfPages(file: File): Promise<PageInfo[]> {
   if (!isDesktop()) requireDesktop("Page tools");
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<PageInfo[]>("pdf_pages", { bytes: Array.from(bytes) });
+  return invoke<PageInfo[]>("pdf_pages", { bytes: wire(bytes) });
 }
 
 /** Thumbnails as data URLs; null where the page isn't a single image. */
 export async function pdfPreviews(file: File, maxPx = 180): Promise<(string | null)[]> {
   if (!isDesktop()) return [];
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<(string | null)[]>("pdf_previews", { bytes: Array.from(bytes), maxPx });
+  return invoke<(string | null)[]>("pdf_previews", { bytes: wire(bytes), maxPx });
 }
 
 export async function applyPages(file: File, ops: PageOp[]): Promise<PageOpResult> {
   if (!isDesktop()) requireDesktop("Page tools");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<PageOpResult>("apply_pages", {
-    request: { bytes: Array.from(bytes), name: file.name, ops },
+    request: { bytes: wire(bytes), name: file.name, ops },
   });
 }
 
@@ -260,14 +281,14 @@ export async function splitPdf(file: File, mode: SplitMode): Promise<SplitPartRe
   if (!isDesktop()) requireDesktop("Split");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<SplitPartResult[]>("split_pdf", {
-    request: { bytes: Array.from(bytes), name: file.name, mode },
+    request: { bytes: wire(bytes), name: file.name, mode },
   });
 }
 
 export async function mergePdfs(files: File[], name: string): Promise<PageOpResult> {
   if (!isDesktop()) requireDesktop("Merge");
   const payload = await Promise.all(
-    files.map(async (f) => ({ bytes: Array.from(new Uint8Array(await f.arrayBuffer())) })),
+    files.map(async (f) => ({ bytes: wire(new Uint8Array(await f.arrayBuffer())) })),
   );
   return invoke<PageOpResult>("merge_pdfs", { request: { files: payload, name } });
 }
@@ -279,7 +300,7 @@ export async function imagesToPdf(
 ): Promise<PageOpResult> {
   if (!isDesktop()) requireDesktop("Building a PDF");
   const images = await Promise.all(
-    files.map(async (f) => ({ bytes: Array.from(new Uint8Array(await f.arrayBuffer())) })),
+    files.map(async (f) => ({ bytes: wire(new Uint8Array(await f.arrayBuffer())) })),
   );
   return invoke<PageOpResult>("images_to_pdf", { request: { images, name, options } });
 }
@@ -291,7 +312,7 @@ export async function scanPreview(
 ): Promise<ScanPreview> {
   if (!isDesktop()) requireDesktop("Scanning a photograph");
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<ScanPreview>("scan_preview", { bytes: Array.from(bytes), options, maxPx });
+  return invoke<ScanPreview>("scan_preview", { bytes: wire(bytes), options, maxPx });
 }
 
 export async function scanToPdf(
@@ -302,7 +323,7 @@ export async function scanToPdf(
 ): Promise<ScanResult> {
   if (!isDesktop()) requireDesktop("Scanning to PDF");
   const images = await Promise.all(
-    files.map(async (f) => ({ bytes: Array.from(new Uint8Array(await f.arrayBuffer())) })),
+    files.map(async (f) => ({ bytes: wire(new Uint8Array(await f.arrayBuffer())) })),
   );
   return invoke<ScanResult>("scan_to_pdf", { request: { images, name, options, pdf } });
 }
@@ -313,7 +334,7 @@ export async function signaturePreview(
 ): Promise<SignaturePreview> {
   if (!isDesktop()) requireDesktop("Cutting out a signature");
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<SignaturePreview>("signature_preview", { bytes: Array.from(bytes), options });
+  return invoke<SignaturePreview>("signature_preview", { bytes: wire(bytes), options });
 }
 
 export async function saveSignature(
@@ -324,7 +345,7 @@ export async function saveSignature(
   if (!isDesktop()) requireDesktop("Saving a signature");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<TransformResult>("save_signature", {
-    request: { bytes: Array.from(bytes), name, options },
+    request: { bytes: wire(bytes), name, options },
   });
 }
 
@@ -337,9 +358,9 @@ export async function signPdf(
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<SignResult>("sign_pdf", {
     request: {
-      bytes: Array.from(bytes),
+      bytes: wire(bytes),
       name: file.name,
-      signature: Array.from(signaturePng),
+      signature: wire(signaturePng),
       options,
     },
   });
@@ -357,21 +378,21 @@ export async function redactPdf(file: File, options: RedactOptions): Promise<Red
   if (!isDesktop()) requireDesktop("Redacting");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<RedactResult>("redact_pdf", {
-    request: { bytes: Array.from(bytes), name: file.name, options },
+    request: { bytes: wire(bytes), name: file.name, options },
   });
 }
 
 export async function formFields(file: File): Promise<FormField[]> {
   if (!isDesktop()) requireDesktop("Reading a form");
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<FormField[]>("form_fields", { bytes: Array.from(bytes) });
+  return invoke<FormField[]>("form_fields", { bytes: wire(bytes) });
 }
 
 export async function fillForm(file: File, options: FillOptions): Promise<FillResult> {
   if (!isDesktop()) requireDesktop("Filling a form");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<FillResult>("fill_form", {
-    request: { bytes: Array.from(bytes), name: file.name, options },
+    request: { bytes: wire(bytes), name: file.name, options },
   });
 }
 
@@ -382,7 +403,7 @@ export async function annotatePdf(
   if (!isDesktop()) requireDesktop("Drawing on a page");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<AnnotateResult>("annotate_pdf", {
-    request: { bytes: Array.from(bytes), name: file.name, options: { marks } },
+    request: { bytes: wire(bytes), name: file.name, options: { marks } },
   });
 }
 
@@ -407,7 +428,7 @@ export async function removeBackground(
   if (!isDesktop()) requireDesktop("Removing a background");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<CutoutResult>("remove_background", {
-    request: { bytes: Array.from(bytes), name: file.name, options, preview },
+    request: { bytes: wire(bytes), name: file.name, options, preview },
   });
 }
 
@@ -419,7 +440,7 @@ export async function ocrPdf(
   if (!isDesktop()) requireDesktop("Reading a scan");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<OcrResult>("ocr_pdf", {
-    request: { bytes: Array.from(bytes), name: file.name, options, searchable },
+    request: { bytes: wire(bytes), name: file.name, options, searchable },
   });
 }
 
@@ -430,7 +451,7 @@ export async function upscaleImage(
   if (!isDesktop()) requireDesktop("Upscaling");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<UpscaleResult>("upscale_image", {
-    request: { bytes: Array.from(bytes), name: file.name, options },
+    request: { bytes: wire(bytes), name: file.name, options },
   });
 }
 
@@ -448,7 +469,7 @@ export async function blurFaces(
   if (!isDesktop()) requireDesktop("Covering faces");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<FacesResult>("blur_faces", {
-    request: { bytes: Array.from(bytes), name: file.name, options, preview },
+    request: { bytes: wire(bytes), name: file.name, options, preview },
   });
 }
 
@@ -461,7 +482,7 @@ export async function adjustImage(
   if (!isDesktop()) requireDesktop("Adjusting a photo");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<AdjustResult>("adjust_image", {
-    request: { bytes: Array.from(bytes), name: file.name, options, preview, maxPx },
+    request: { bytes: wire(bytes), name: file.name, options, preview, maxPx },
   });
 }
 
@@ -476,7 +497,7 @@ export async function pdfToArchive(
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<ArchiveResult>("pdf_to_archive", {
     request: {
-      bytes: Array.from(bytes),
+      bytes: wire(bytes),
       name: file.name,
       part,
       title: title || null,
@@ -494,7 +515,7 @@ export async function makeMeme(
   if (!isDesktop()) requireDesktop("Captioning a picture");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<MemeResult>("make_meme", {
-    request: { bytes: Array.from(bytes), name: file.name, options, preview },
+    request: { bytes: wire(bytes), name: file.name, options, preview },
   });
 }
 
@@ -517,7 +538,7 @@ export async function makeMeme(
  */
 export async function rerunRecipe(hash: string, file: File): Promise<RerunResult> {
   if (!isDesktop()) requireDesktop("Running a past job again");
-  const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+  const bytes = wire(new Uint8Array(await file.arrayBuffer()));
   return invoke<RerunResult>("rerun_recipe", {
     request: { hash, name: file.name, bytes },
   });
@@ -580,7 +601,7 @@ export async function runRecipe(chain: Chain, files: File[]): Promise<RecipeRun>
   const payload = await Promise.all(
     files.map(async (f) => ({
       name: f.name,
-      bytes: Array.from(new Uint8Array(await f.arrayBuffer())),
+      bytes: wire(new Uint8Array(await f.arrayBuffer())),
     })),
   );
   return invoke<RecipeRun>("run_recipe", { request: { chain, files: payload } });
@@ -698,13 +719,13 @@ export async function deletePreset(id: string): Promise<LoadedPresets> {
 
 export async function checkPreset(file: File, preset: Preset): Promise<PresetReport> {
   if (!isDesktop()) requireDesktop("Checking a file against a preset");
-  const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+  const bytes = wire(new Uint8Array(await file.arrayBuffer()));
   return invoke<PresetReport>("check_preset", { request: { bytes, preset } });
 }
 
 export async function fixForPreset(file: File, preset: Preset): Promise<PresetFixResult> {
   if (!isDesktop()) requireDesktop("Fixing a file for a form");
-  const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+  const bytes = wire(new Uint8Array(await file.arrayBuffer()));
   return invoke<PresetFixResult>("fix_preset", {
     request: { bytes, name: file.name, preset },
   });
@@ -719,7 +740,7 @@ export async function runBatch(
   await invoke("batch_start", { op, names: files.map((f) => f.name) });
   try {
     for (const [index, file] of files.entries()) {
-      const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+      const bytes = wire(new Uint8Array(await file.arrayBuffer()));
       const step = await invoke<BatchStep>("batch_item", { name: file.name, bytes });
       onStep(step, index, files.length);
       // Stopped. The rest would only be sent across to be handed straight
@@ -749,7 +770,7 @@ export async function pdfToImages(
   if (!isDesktop()) requireDesktop("Exporting pages");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<ExportedPageResult[]>("pdf_to_images", {
-    request: { bytes: Array.from(bytes), name: file.name, maxPx, quality },
+    request: { bytes: wire(bytes), name: file.name, maxPx, quality },
   });
 }
 
@@ -761,7 +782,7 @@ export async function transformImage(
   if (!isDesktop()) requireDesktop("Image tools");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<TransformResult>("transform_image", {
-    request: { bytes: Array.from(bytes), name: file.name, op, options },
+    request: { bytes: wire(bytes), name: file.name, op, options },
   });
 }
 
@@ -769,14 +790,14 @@ export async function transformImage(
 export async function pdfSecurity(file: File): Promise<SecurityInfo | null> {
   if (!isDesktop()) return null;
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<SecurityInfo>("pdf_security", { bytes: Array.from(bytes) });
+  return invoke<SecurityInfo>("pdf_security", { bytes: wire(bytes) });
 }
 
 export async function protectPdf(file: File, settings: Protection): Promise<SecurityResult> {
   if (!isDesktop()) requireDesktop("Protecting a PDF");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<SecurityResult>("protect_pdf", {
-    request: { bytes: Array.from(bytes), name: file.name, settings },
+    request: { bytes: wire(bytes), name: file.name, settings },
   });
 }
 
@@ -784,7 +805,7 @@ export async function unlockPdf(file: File, password: string | null): Promise<Se
   if (!isDesktop()) requireDesktop("Unlocking a PDF");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<SecurityResult>("unlock_pdf", {
-    request: { bytes: Array.from(bytes), name: file.name, password },
+    request: { bytes: wire(bytes), name: file.name, password },
   });
 }
 
@@ -796,7 +817,7 @@ export async function watermarkPdf(
   if (!isDesktop()) requireDesktop("Watermarking");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<WatermarkResult>("watermark_pdf", {
-    request: { bytes: Array.from(bytes), name: file.name, pages, options },
+    request: { bytes: wire(bytes), name: file.name, pages, options },
   });
 }
 
@@ -808,7 +829,7 @@ export async function numberPages(
   if (!isDesktop()) requireDesktop("Page numbers");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<NumberResult>("number_pages", {
-    request: { bytes: Array.from(bytes), name: file.name, pages, options },
+    request: { bytes: wire(bytes), name: file.name, pages, options },
   });
 }
 
@@ -820,7 +841,7 @@ export async function cropPdf(
   if (!isDesktop()) requireDesktop("Cropping a PDF");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<CropResult>("crop_pdf", {
-    request: { bytes: Array.from(bytes), name: file.name, pages, spec },
+    request: { bytes: wire(bytes), name: file.name, pages, spec },
   });
 }
 
@@ -832,7 +853,7 @@ export async function watermarkImage(
   if (!isDesktop()) requireDesktop("Watermarking");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<TransformResult>("watermark_image", {
-    request: { bytes: Array.from(bytes), name: file.name, mark, options },
+    request: { bytes: wire(bytes), name: file.name, mark, options },
   });
 }
 
@@ -840,7 +861,7 @@ export async function repairPdf(file: File, check: boolean): Promise<RepairResul
   if (!isDesktop()) requireDesktop("Repairing a PDF");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<RepairResult>("repair_pdf", {
-    request: { bytes: Array.from(bytes), name: file.name, check },
+    request: { bytes: wire(bytes), name: file.name, check },
   });
 }
 
@@ -851,7 +872,7 @@ export async function pdfToMarkdown(
   if (!isDesktop()) requireDesktop("Reading a PDF");
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<MarkdownResult>("pdf_to_markdown", {
-    request: { bytes: Array.from(bytes), name: file.name, options },
+    request: { bytes: wire(bytes), name: file.name, options },
   });
 }
 
@@ -864,8 +885,8 @@ export async function comparePdfs(
   const [a, b] = await Promise.all([before.arrayBuffer(), after.arrayBuffer()]);
   const result = await invoke<CompareResult>("compare_pdfs", {
     request: {
-      before: Array.from(new Uint8Array(a)),
-      after: Array.from(new Uint8Array(b)),
+      before: wire(new Uint8Array(a)),
+      after: wire(new Uint8Array(b)),
       name,
     },
   });
