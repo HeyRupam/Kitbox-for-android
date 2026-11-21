@@ -86,7 +86,7 @@ export function Annotate({
   }, [pdf]);
 
   const current = pages[page - 1];
-  const at = (event: React.MouseEvent): { x: number; y: number } | null => {
+  const at = (event: React.PointerEvent): { x: number; y: number } | null => {
     const box = sheetRef.current?.getBoundingClientRect();
     if (!box) return null;
     return {
@@ -256,7 +256,8 @@ export function Annotate({
               >
                 <div
                   ref={sheetRef}
-                  onMouseDown={(e) => {
+                  onPointerDown={(e) => {
+                    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
                     if (typing) return;
                     const point = at(e);
                     if (!point) return;
@@ -264,7 +265,7 @@ export function Annotate({
                     if (tool === "pen") setStroke([[point.x, point.y]]);
                     else setDrag({ x: point.x, y: point.y, w: 0, h: 0 });
                   }}
-                  onMouseMove={(e) => {
+                  onPointerMove={(e) => {
                     if (!start.current) return;
                     const point = at(e);
                     if (!point) return;
@@ -279,11 +280,14 @@ export function Annotate({
                       });
                     }
                   }}
-                  onMouseUp={finish}
-                  onMouseLeave={() => {
+                  onPointerUp={finish}
+                  onPointerCancel={() => {
                     if (start.current) finish();
                   }}
                   style={{
+                    // Otherwise the browser takes the drag as a scroll and no
+                    // mark is ever made.
+                    touchAction: "none",
                     position: "relative",
                     aspectRatio: `${sheetW} / ${sheetH}`,
                     height: "100%",
@@ -451,7 +455,7 @@ export function Annotate({
                   onClick={() => setTool(t.id)}
                   style={{
                     borderRadius: 12,
-                    minHeight: 42,
+                    minHeight: 44,
                     fontSize: 12,
                     fontWeight: tool === t.id ? 700 : 500,
                     color: tool === t.id ? "var(--accent)" : undefined,

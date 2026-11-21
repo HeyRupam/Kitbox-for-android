@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon, ICONS } from "../components/Icon";
 import {
@@ -38,6 +38,18 @@ export function Upscale({
   onBack: () => void;
 }) {
   const photo = files.find((f) => !isPdf(f)) ?? null;
+  // One URL for the picture, released when it changes or the screen closes.
+  // Minting it inside the JSX, as this did, makes a fresh blob on every
+  // render and leaks every one of them: on a phone that is megabytes a minute
+  // while a slider moves, and the browser never collects them because the
+  // document still holds a reference.
+  const photoUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
+  useEffect(
+    () => () => {
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+    },
+    [photoUrl],
+  );
 
   const [method, setMethod] = useState<UpscaleMethod>("sharpen");
   const [scale, setScale] = useState(2);
@@ -193,7 +205,7 @@ export function Upscale({
                 }}
               >
                 <img
-                  src={result ? result.previewUrl : URL.createObjectURL(photo)}
+                  src={result ? result.previewUrl : (photoUrl ?? "")}
                   alt={result ? "The enlarged picture" : "The picture as it is"}
                   style={{ maxWidth: "100%", imageRendering: result ? "auto" : "pixelated" }}
                 />
@@ -260,7 +272,7 @@ export function Upscale({
                   }}
                   style={{
                     borderRadius: 12,
-                    minHeight: 42,
+                    minHeight: 44,
                     fontSize: 12.5,
                     fontWeight: scale === n ? 700 : 500,
                     color: scale === n ? "var(--accent)" : undefined,

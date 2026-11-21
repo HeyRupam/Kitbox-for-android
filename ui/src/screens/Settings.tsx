@@ -225,7 +225,7 @@ function Choice({
             onClick={() => onPick(id)}
             style={{
               borderRadius: 12,
-              minHeight: 42,
+              minHeight: 44,
               padding: "0 14px",
               fontSize: 12.5,
               fontWeight: value === id ? 700 : 500,

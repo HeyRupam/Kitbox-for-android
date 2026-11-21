@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon, ICONS } from "../components/Icon";
 import {
@@ -38,6 +38,18 @@ export function Faces({
   onBack: () => void;
 }) {
   const photo = files.find((f) => !isPdf(f)) ?? null;
+  // One URL for the picture, released when it changes or the screen closes.
+  // Minting it inside the JSX, as this did, makes a fresh blob on every
+  // render and leaks every one of them: on a phone that is megabytes a minute
+  // while a slider moves, and the browser never collects them because the
+  // document still holds a reference.
+  const photoUrl = useMemo(() => (photo ? URL.createObjectURL(photo) : null), [photo]);
+  useEffect(
+    () => () => {
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+    },
+    [photoUrl],
+  );
 
   const [models, setModels] = useState<ModelStatus | null>(null);
   const [fetching, setFetching] = useState(false);
@@ -243,7 +255,7 @@ export function Faces({
               >
                 <span style={{ position: "relative", display: "inline-block", maxHeight: "100%" }}>
                   <img
-                    src={preview ? preview.image : URL.createObjectURL(photo)}
+                    src={preview ? preview.image : (photoUrl ?? "")}
                     alt="The photo with its faces covered"
                     onLoad={(e) =>
                       setShown({
@@ -305,7 +317,7 @@ export function Faces({
                         }}
                         style={{
                           borderRadius: 12,
-                          minHeight: 42,
+                          minHeight: 44,
                           fontSize: 12,
                           fontWeight: chosen ? 700 : 500,
                           color: chosen ? "var(--accent)" : undefined,

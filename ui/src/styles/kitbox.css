@@ -529,3 +529,52 @@ input[type="range"]::-webkit-slider-thumb {
 .field input {
   min-width: 0;
 }
+
+/*
+ * Touch targets.
+ *
+ * The design is drawn for a mouse, where a 42px button is generous and a
+ * 29px pill is fine. A finger is about 9mm across and lands with far less
+ * precision, so Android asks for 48dp and the accessibility guidelines for
+ * 44px. A sweep of all forty tool screens found segmented buttons at 42,
+ * page-range pills at 29, text and number inputs at 16 to 18, and slider
+ * tracks at 14.
+ *
+ * Only below 840px, so the desktop keeps the density it was designed with.
+ * Heights rather than padding, so nothing reflows: these controls already
+ * centre their contents.
+ */
+@media (max-width: 839px) {
+  /*
+   * Every button, not a list of the classes that happen to be used as one.
+   * The first pass named .segmented, .pill and .btn and still left toggles
+   * at 42px and mode switches at 16, because those are plain buttons styled
+   * with .raised-sm or nothing at all. A floor is easier to keep true than
+   * an inventory.
+   */
+  button {
+    min-height: 44px;
+  }
+
+  .field {
+    min-height: 46px;
+  }
+
+  /* The field is the frame; the input inside it is what a finger aims at. */
+  .field input {
+    min-height: 44px;
+  }
+
+  /*
+   * The thumb is already 28px, but the track is what a drag starts on, and
+   * 14px of it is a miss as often as a hit.
+   */
+  input[type="range"] {
+    height: 44px;
+  }
+
+  input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+  }
+}

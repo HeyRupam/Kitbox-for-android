@@ -74,7 +74,7 @@ export function Redact({
     ...boxes,
   ];
 
-  const at = (event: React.MouseEvent) => {
+  const at = (event: React.PointerEvent) => {
     const box = sheetRef.current?.getBoundingClientRect();
     if (!box) return null;
     return {
@@ -205,13 +205,16 @@ export function Redact({
               >
                 <div
                   ref={sheetRef}
-                  onMouseDown={(e) => {
+                  onPointerDown={(e) => {
+                    // Capture, so a box dragged past the edge of the page
+                    // still finishes here rather than being abandoned.
+                    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
                     const point = at(e);
                     if (!point) return;
                     start.current = point;
                     setDragging({ x: point.x, y: point.y, w: 0, h: 0 });
                   }}
-                  onMouseMove={(e) => {
+                  onPointerMove={(e) => {
                     if (!start.current) return;
                     const point = at(e);
                     if (!point) return;
@@ -222,7 +225,7 @@ export function Redact({
                       h: Math.abs(point.y - start.current.y),
                     });
                   }}
-                  onMouseUp={() => {
+                  onPointerUp={() => {
                     if (dragging && dragging.w > 0.004 && dragging.h > 0.004) {
                       setBoxes([
                         ...boxes,
@@ -240,11 +243,14 @@ export function Redact({
                     start.current = null;
                     setDragging(null);
                   }}
-                  onMouseLeave={() => {
+                  onPointerCancel={() => {
                     start.current = null;
                     setDragging(null);
                   }}
                   style={{
+                    // Without this the browser treats the drag as a scroll
+                    // and no box is ever drawn.
+                    touchAction: "none",
                     position: "relative",
                     aspectRatio: `${sheetW} / ${sheetH}`,
                     height: "100%",
@@ -367,7 +373,7 @@ export function Redact({
                   flex: 1,
                   minWidth: 0,
                   borderRadius: 11,
-                  minHeight: 42,
+                  minHeight: 44,
                   padding: "0 12px",
                   fontSize: 12.5,
                   border: "none",

@@ -219,7 +219,7 @@ export function ToPdf({
                   }}
                   style={{
                     borderRadius: 12,
-                    minHeight: 42,
+                    minHeight: 44,
                     fontSize: 12,
                     fontWeight: maxDpi === dpi ? 700 : 500,
                     color: maxDpi === dpi ? "var(--accent)" : undefined,
@@ -307,7 +307,7 @@ function Choice({
             onClick={() => onChange(id)}
             style={{
               borderRadius: 12,
-              minHeight: 42,
+              minHeight: 44,
               fontSize: 12.5,
               fontWeight: value === id ? 700 : 500,
               color: value === id ? "var(--accent)" : undefined,

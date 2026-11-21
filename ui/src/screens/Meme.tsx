@@ -329,7 +329,7 @@ function Toggle({ label, on, onClick }: { label: string; on: boolean; onClick: (
       onClick={onClick}
       style={{
         borderRadius: 12,
-        minHeight: 42,
+        minHeight: 44,
         fontSize: 12,
         fontWeight: on ? 700 : 500,
         color: on ? "var(--accent)" : undefined,

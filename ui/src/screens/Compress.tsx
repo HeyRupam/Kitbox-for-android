@@ -459,7 +459,7 @@ export function Compress({
                     onClick={() => setMinDpi(dpi)}
                     style={{
                       borderRadius: 12,
-                      minHeight: 42,
+                      minHeight: 44,
                       fontSize: 12,
                       fontWeight: minDpi === dpi ? 700 : 500,
                       color: minDpi === dpi ? "var(--accent)" : undefined,

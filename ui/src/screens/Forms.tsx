@@ -348,7 +348,7 @@ function Control({
               onClick={() => onChange(value === option ? "" : option)}
               style={{
                 borderRadius: 12,
-                minHeight: 42,
+                minHeight: 44,
                 padding: "0 15px",
                 fontSize: 12.5,
                 fontWeight: value === option ? 700 : 500,

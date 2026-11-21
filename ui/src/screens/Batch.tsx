@@ -273,7 +273,7 @@ export function Batch({
                   }}
                   style={{
                     borderRadius: 12,
-                    minHeight: 42,
+                    minHeight: 44,
                     fontSize: 12,
                     fontWeight: mode === id ? 700 : 500,
                     color: mode === id ? "var(--accent)" : undefined,
@@ -322,7 +322,7 @@ export function Batch({
                   onClick={() => setFormat(f)}
                   style={{
                     borderRadius: 12,
-                    minHeight: 42,
+                    minHeight: 44,
                     fontSize: 12,
                     fontWeight: format === f ? 700 : 500,
                     color: format === f ? "var(--accent)" : undefined,

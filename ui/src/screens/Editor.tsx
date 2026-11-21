@@ -173,9 +173,12 @@ export function Editor({
                     type="button"
                     className={before ? "pressed" : "raised-sm"}
                     aria-pressed={before}
-                    onMouseDown={() => setBefore(true)}
-                    onMouseUp={() => setBefore(false)}
-                    onMouseLeave={() => setBefore(false)}
+                    onPointerDown={(e) => {
+                      (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+                      setBefore(true);
+                    }}
+                    onPointerUp={() => setBefore(false)}
+                    onPointerCancel={() => setBefore(false)}
                     style={{
                       borderRadius: 999,
                       padding: "4px 13px",
@@ -369,7 +372,7 @@ function Toggle({ label, on, onClick }: { label: string; on: boolean; onClick: (
       onClick={onClick}
       style={{
         borderRadius: 12,
-        minHeight: 42,
+        minHeight: 44,
         fontSize: 12,
         fontWeight: on ? 700 : 500,
         color: on ? "var(--accent)" : undefined,

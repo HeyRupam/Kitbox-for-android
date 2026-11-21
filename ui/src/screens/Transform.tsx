@@ -464,7 +464,7 @@ function Pick({ active, label, onClick }: { active: boolean; label: string; onCl
       onClick={onClick}
       style={{
         borderRadius: 12,
-        minHeight: 42,
+        minHeight: 44,
         fontSize: 12.5,
         fontWeight: active ? 700 : 500,
         color: active ? "var(--accent)" : undefined,
