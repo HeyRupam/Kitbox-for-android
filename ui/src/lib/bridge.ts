@@ -36,11 +36,6 @@ import type {
   MarkdownResult,
   NumberResult,
   AnnotateResult,
-  HtmlPageSetup,
-  ShotResult,
-  ShotSetup,
-  HtmlResult,
-  HtmlSource,
   AdjustOptions,
   BatchOp,
   BatchStep,
@@ -50,16 +45,12 @@ import type {
   PresetFixResult,
   PresetReport,
   RerunResult,
-  Hotkey,
-  Pressed,
-  ShellMenuState,
   ShellRun,
   Swept,
   SweptByAge,
   Chain,
   Story,
   RecipeRun,
-  Watch,
   BatchResult,
   ArchivePart,
   MemeOptions,
@@ -432,15 +423,6 @@ export async function ocrPdf(
   });
 }
 
-export async function htmlToPdf(
-  source: HtmlSource,
-  name: string,
-  setup: HtmlPageSetup,
-): Promise<HtmlResult> {
-  if (!isDesktop()) requireDesktop("Rendering a page");
-  return invoke<HtmlResult>("html_to_pdf", { request: { source, name, setup } });
-}
-
 export async function upscaleImage(
   file: File,
   options: UpscaleOptions,
@@ -468,15 +450,6 @@ export async function blurFaces(
   return invoke<FacesResult>("blur_faces", {
     request: { bytes: Array.from(bytes), name: file.name, options, preview },
   });
-}
-
-export async function htmlToImage(
-  source: HtmlSource,
-  name: string,
-  setup: ShotSetup,
-): Promise<ShotResult> {
-  if (!isDesktop()) requireDesktop("Photographing a page");
-  return invoke<ShotResult>("html_to_image", { request: { source, name, setup } });
 }
 
 export async function adjustImage(
@@ -639,22 +612,6 @@ export async function runRetention(policy: Policy): Promise<SweptByAge> {
 
 /* ---------- watched folders ---------- */
 
-export async function watchedFolders(): Promise<Watch[]> {
-  if (!isDesktop()) requireDesktop("Watching a folder");
-  return invoke<Watch[]>("watched_folders", {});
-}
-
-/**
- * Save the list and start watching it.
- *
- * Watching happens first on the other side: a folder that has gone, or a size
- * that can't be read, is refused before anything is written down.
- */
-export async function setWatchedFolders(watches: Watch[]): Promise<Watch[]> {
-  if (!isDesktop()) requireDesktop("Watching a folder");
-  return invoke<Watch[]>("set_watched_folders", { watches });
-}
-
 /**
  * Ask for a file on disk, by path.
  *
@@ -685,40 +642,7 @@ export async function pickFolder(): Promise<string | null> {
 
 /* ---------- the clipboard key ---------- */
 
-export async function clipboardKey(): Promise<Hotkey> {
-  if (!isDesktop()) requireDesktop("The clipboard key");
-  return invoke<Hotkey>("clipboard_key", {});
-}
-
-/**
- * Save the key and start listening.
- *
- * The key is taken first: if the combination is already spoken for, nothing is
- * saved and this throws with what has it, so the screen never claims a key
- * that does nothing.
- */
-export async function setClipboardKey(settings: Hotkey): Promise<Hotkey> {
-  if (!isDesktop()) requireDesktop("The clipboard key");
-  return invoke<Hotkey>("set_clipboard_key", { settings });
-}
-
-/** Do what the key does, for anyone who would rather click. */
-export async function useClipboard(): Promise<Pressed> {
-  if (!isDesktop()) requireDesktop("The clipboard");
-  return invoke<Pressed>("use_clipboard", {});
-}
-
 /* ---------- the Windows right-click menu ---------- */
-
-export async function shellMenu(): Promise<ShellMenuState> {
-  if (!isDesktop()) requireDesktop("The right-click menu");
-  return invoke<ShellMenuState>("shell_menu", {});
-}
-
-export async function setShellMenu(on: boolean): Promise<ShellMenuState> {
-  if (!isDesktop()) requireDesktop("The right-click menu");
-  return invoke<ShellMenuState>("set_shell_menu", { on });
-}
 
 /**
  * Whatever a right-click left for the screen, if anything.

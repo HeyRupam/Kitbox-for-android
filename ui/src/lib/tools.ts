@@ -79,7 +79,7 @@ export const TOOLS: Tool[] = [
   t("image-rotate", "images", "modify", "Rotate image", "Rotate, flip, straighten", ICON.rotate, "ready"),
   t("image-to-jpg", "images", "convert", "Convert to JPG", "From PNG, WEBP, HEIC, GIF", ICON.tojpg, "ready"),
   t("image-from-jpg", "images", "convert", "Convert from JPG", "To PNG, WEBP, GIF, PDF", ICON.fromjpg, "ready"),
-  t("image-from-html", "images", "convert", "HTML to image", "Snapshot a page or snippet", ICON.html, "ready"),
+  t("image-from-html", "images", "convert", "HTML to image", "Snapshot a page or snippet", ICON.html, "soon"),
   t("image-watermark", "images", "security", "Watermark image", "Text or logo, in batches", ICON.watermark, "ready"),
   t("image-blur-face", "images", "security", "Blur face", "Auto-detect and hide faces", ICON.blur, "ready"),
 

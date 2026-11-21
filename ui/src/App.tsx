@@ -21,7 +21,6 @@ import { Redact } from "./screens/Redact";
 import { Forms } from "./screens/Forms";
 import { Annotate } from "./screens/Annotate";
 import { Ocr } from "./screens/Ocr";
-import { Html } from "./screens/Html";
 import { Cutout } from "./screens/Cutout";
 import { Upscale } from "./screens/Upscale";
 import { Faces } from "./screens/Faces";
@@ -252,14 +251,6 @@ export function App() {
 
         {screen.name === "tool" && tool && tool.id === "image-removebg" && (
           <Cutout files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
-        )}
-
-        {screen.name === "tool" && tool && tool.id === "pdf-from-html" && (
-          <Html as="pdf" onBack={() => setScreen({ name: "home" })} />
-        )}
-
-        {screen.name === "tool" && tool && tool.id === "image-from-html" && (
-          <Html as="image" onBack={() => setScreen({ name: "home" })} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-ocr" && (
