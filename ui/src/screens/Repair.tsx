@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Icon, ICONS } from "../components/Icon";
-import { formatSize, isDesktop, isPdf, repairPdf, revealOutput } from "../lib/bridge";
+import { formatSize, isDesktop, isPdf, repairPdf, shareOutput } from "../lib/bridge";
 import type { RepairResult } from "../lib/types";
 
 /**
@@ -138,11 +138,11 @@ export function Repair({
                 <button
                   type="button"
                   className="raised-sm btn"
-                  style={{ alignSelf: "flex-start", minHeight: 42 }}
-                  onClick={() => revealOutput(result.outputPath!)}
+                  style={{ alignSelf: "flex-start", minHeight: 44 }}
+                  onClick={() => shareOutput(result.outputPath!)}
                 >
                   <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                  Show in folder
+                  Share
                 </button>
               )}
             </>

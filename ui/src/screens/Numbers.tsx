@@ -8,7 +8,7 @@ import {
   numberPages,
   pdfPages,
   pdfPreviews,
-  revealOutput,
+  shareOutput,
 } from "../lib/bridge";
 import type { NumberPosition, NumberResult } from "../lib/types";
 
@@ -226,7 +226,7 @@ export function Numbers({
                   }}
                   style={{
                     borderRadius: 12,
-                    minHeight: 40,
+                    minHeight: 44,
                     fontSize: 13,
                     fontWeight: template === value ? 700 : 500,
                     color: template === value ? "var(--accent)" : undefined,
@@ -326,11 +326,11 @@ export function Numbers({
               <button
                 type="button"
                 className="raised-sm btn"
-                style={{ minHeight: 40 }}
-                onClick={() => revealOutput(result.outputPath)}
+                style={{ minHeight: 44 }}
+                onClick={() => shareOutput(result.outputPath)}
               >
                 <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                Show in folder
+                Share
               </button>
             </div>
           )}

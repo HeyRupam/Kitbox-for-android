@@ -146,12 +146,18 @@ export async function inspectPdf(file: File): Promise<PdfReport | null> {
 }
 
 /**
- * On the desktop the file is already written to Pictures / Kitbox by the time
- * the result comes back, so "save" means showing the user where it went.
+ * Hand a finished file to another app.
+ *
+ * The Windows button opened Explorer at Pictures\Kitbox. There is no such
+ * folder here: results are written into the app's own storage, which no file
+ * manager will show. The share sheet is not a consolation for that - it is
+ * what people wanted the folder for. The photo was always on its way to a
+ * form, a chat or a mail, and this puts it there in one step instead of
+ * three.
  */
-export async function revealOutput(path: string): Promise<void> {
-  const opener = await import("@tauri-apps/plugin-opener");
-  await opener.revealItemInDir(path);
+export async function shareOutput(path: string): Promise<void> {
+  if (!isDesktop()) requireDesktop("Sharing a file");
+  await invoke("share_output", { path });
 }
 
 export async function outputFolder(): Promise<string | null> {
@@ -684,11 +690,24 @@ export async function onShellRun(handle: (run: ShellRun) => void): Promise<() =>
   return listen<ShellRun>("shell-run", (event) => handle(event.payload));
 }
 
-/** Rebuild the files a shell "Open in Kitbox" handed over. */
+/** Rebuild the files another app shared, or a right-click handed over. */
 export function filesFromShell(run: ShellRun): File[] {
-  return run.files.map(
-    (f) => new File([new Uint8Array(f.bytes)], f.name, { type: guessType(f.name) }),
-  );
+  return run.files.map((f) => new File([unwire(f.bytes)], f.name, { type: guessType(f.name) }));
+}
+
+/**
+ * The other end of `wire`: base64 back to bytes.
+ *
+ * An array is still accepted, mirroring what the Rust side tolerates on the
+ * way in, so a sender that predates the change keeps working rather than
+ * arriving as an empty file.
+ */
+function unwire(payload: string | number[]): Uint8Array<ArrayBuffer> {
+  if (typeof payload !== "string") return new Uint8Array(payload);
+  const binary = atob(payload);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
 }
 
 function guessType(name: string): string {

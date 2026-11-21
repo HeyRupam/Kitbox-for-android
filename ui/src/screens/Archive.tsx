@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Icon, ICONS } from "../components/Icon";
-import { formatSize, isDesktop, isPdf, pdfToArchive, revealOutput } from "../lib/bridge";
+import { formatSize, isDesktop, isPdf, pdfToArchive, shareOutput } from "../lib/bridge";
 import type { ArchivePart, ArchiveResult } from "../lib/types";
 
 /**
@@ -288,11 +288,11 @@ export function Archive({
               <button
                 type="button"
                 className="raised-sm btn"
-                style={{ minHeight: 40 }}
-                onClick={() => revealOutput(saved.outputPath as string)}
+                style={{ minHeight: 44 }}
+                onClick={() => shareOutput(saved.outputPath as string)}
               >
                 <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                Show in folder
+                Share
               </button>
             </div>
           )}

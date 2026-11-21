@@ -7,7 +7,7 @@ import {
   fixForPreset,
   formatSize,
   isDesktop,
-  revealOutput,
+  shareOutput,
   savePreset,
 } from "../lib/bridge";
 import { blankPreset, byGroup, describePreset, loadPresets } from "../lib/presets";
@@ -67,17 +67,6 @@ export function Presets({ onBack, onUse }: { onBack: () => void; onUse: (p: Pres
 
         {!open && !editing && (
           <div className="row" style={{ gap: 8 }}>
-            {loaded?.folder && (
-              <button
-                type="button"
-                className="raised-sm btn"
-                onClick={() => revealOutput(loaded.readme)}
-                title={loaded.folder}
-              >
-                <Icon path={ICONS.save} size={18} strokeWidth={2} />
-                Open the folder
-              </button>
-            )}
             {isDesktop() && (
               <button
                 type="button"
@@ -291,7 +280,7 @@ function Detail({
             <button
               type="button"
               className="raised-sm btn"
-              style={{ alignSelf: "flex-start", minHeight: 42 }}
+              style={{ alignSelf: "flex-start", minHeight: 44 }}
               onClick={() => picker.current?.click()}
             >
               Choose a file
@@ -350,11 +339,11 @@ function Detail({
                 <button
                   type="button"
                   className="raised-sm btn"
-                  style={{ alignSelf: "flex-start", minHeight: 40 }}
-                  onClick={() => revealOutput(fixed.outputPath)}
+                  style={{ alignSelf: "flex-start", minHeight: 44 }}
+                  onClick={() => shareOutput(fixed.outputPath)}
                 >
                   <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                  Show in folder
+                  Share
                 </button>
               </div>
             )}

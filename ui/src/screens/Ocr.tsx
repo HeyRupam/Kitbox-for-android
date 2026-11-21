@@ -8,7 +8,7 @@ import {
   isPdf,
   modelsReady,
   ocrPdf,
-  revealOutput,
+  shareOutput,
 } from "../lib/bridge";
 import type { ModelStatus, OcrResult } from "../lib/types";
 
@@ -286,11 +286,11 @@ export function Ocr({
                 <button
                   type="button"
                   className="raised-sm btn"
-                  style={{ minHeight: 40 }}
-                  onClick={() => revealOutput(result.outputPath as string)}
+                  style={{ minHeight: 44 }}
+                  onClick={() => shareOutput(result.outputPath as string)}
                 >
                   <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                  Show in folder
+                  Share
                 </button>
               )}
             </div>

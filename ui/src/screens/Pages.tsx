@@ -9,7 +9,7 @@ import {
   pdfPages,
   pdfPreviews,
   pdfToImages,
-  revealOutput,
+  shareOutput,
   splitPdf,
 } from "../lib/bridge";
 import type {
@@ -366,7 +366,7 @@ export function Pages({
               <label htmlFor="every" style={{ fontSize: 12.5, color: "var(--text-subtle)" }}>
                 Pages per file
               </label>
-              <span className="pressed field" style={{ flex: 1, padding: "0 8px", minHeight: 42 }}>
+              <span className="pressed field" style={{ flex: 1, padding: "0 8px", minHeight: 44 }}>
                 <input
                   id="every"
                   type="number"
@@ -424,7 +424,7 @@ export function Pages({
                     <button
                       key={p.page}
                       type="button"
-                      onClick={() => revealOutput(p.outputPath!)}
+                      onClick={() => shareOutput(p.outputPath!)}
                       className="truncate"
                       style={{
                         fontSize: 11.5,
@@ -448,7 +448,7 @@ export function Pages({
                   <button
                     key={p.outputPath}
                     type="button"
-                    onClick={() => revealOutput(p.outputPath)}
+                    onClick={() => shareOutput(p.outputPath)}
                     className="truncate"
                     style={{
                       fontSize: 11.5,
@@ -498,11 +498,11 @@ export function Pages({
               <button
                 type="button"
                 className="raised-sm btn"
-                style={{ minHeight: 40, marginTop: 4 }}
-                onClick={() => revealOutput(saved.outputPath)}
+                style={{ minHeight: 44, marginTop: 4 }}
+                onClick={() => shareOutput(saved.outputPath)}
               >
                 <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                Show in folder
+                Share
               </button>
             </div>
           )}

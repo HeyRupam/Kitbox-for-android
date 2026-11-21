@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { Icon, ICONS } from "../components/Icon";
-import { cancelBatch, formatSize, isDesktop, revealOutput, runBatch } from "../lib/bridge";
+import { cancelBatch, formatSize, isDesktop, shareOutput, runBatch } from "../lib/bridge";
 import type { BatchOp, BatchOutcome, BatchResult, SizeTarget } from "../lib/types";
 
 type Mode = "compress" | "resize" | "convert" | "adjust";
@@ -358,11 +358,11 @@ export function Batch({
                 <button
                   type="button"
                   className="raised-sm btn"
-                  style={{ minHeight: 40 }}
-                  onClick={() => revealOutput(handed.paths[0])}
+                  style={{ minHeight: 44 }}
+                  onClick={() => shareOutput(handed.paths[0])}
                 >
                   <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                  Show in folder
+                  Share
                 </button>
               )}
             </div>
@@ -388,11 +388,11 @@ export function Batch({
                 <button
                   type="button"
                   className="raised-sm btn"
-                  style={{ minHeight: 40 }}
-                  onClick={() => revealOutput(result.paths[0])}
+                  style={{ minHeight: 44 }}
+                  onClick={() => shareOutput(result.paths[0])}
                 >
                   <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                  Show in folder
+                  Share
                 </button>
               )}
             </div>

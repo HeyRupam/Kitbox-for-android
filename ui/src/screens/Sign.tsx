@@ -8,7 +8,7 @@ import {
   isPdf,
   pdfPages,
   pdfPreviews,
-  revealOutput,
+  shareOutput,
   saveSignature,
   signPdf,
   signaturePreview,
@@ -412,7 +412,7 @@ export function Sign({
                       onClick={() => setInk(id)}
                       style={{
                         borderRadius: 11,
-                        minHeight: 38,
+                        minHeight: 44,
                         fontSize: 11.5,
                         fontWeight: ink === id ? 700 : 500,
                         color: ink === id ? "var(--accent)" : undefined,
@@ -432,7 +432,7 @@ export function Sign({
                   <button
                     type="button"
                     className="raised-sm btn"
-                    style={{ minHeight: 38, fontSize: 12, flex: 1 }}
+                    style={{ minHeight: 44, fontSize: 12, flex: 1 }}
                     onClick={() => photoRef.current?.click()}
                   >
                     Different photo
@@ -440,7 +440,7 @@ export function Sign({
                   <button
                     type="button"
                     className="raised-sm btn"
-                    style={{ minHeight: 38, fontSize: 12, flex: 1 }}
+                    style={{ minHeight: 44, fontSize: 12, flex: 1 }}
                     disabled={!cut?.foundInk}
                     onClick={keep}
                   >
@@ -501,7 +501,7 @@ export function Sign({
                       className="pressed"
                       style={{
                         borderRadius: 11,
-                        minHeight: 40,
+                        minHeight: 44,
                         padding: "0 12px",
                         fontSize: 12.5,
                         border: "none",
@@ -516,7 +516,7 @@ export function Sign({
                       className="pressed"
                       style={{
                         borderRadius: 11,
-                        minHeight: 40,
+                        minHeight: 44,
                         padding: "0 12px",
                         fontSize: 12.5,
                         border: "none",
@@ -561,11 +561,11 @@ export function Sign({
               <button
                 type="button"
                 className="raised-sm btn"
-                style={{ minHeight: 40 }}
-                onClick={() => revealOutput(result.outputPath)}
+                style={{ minHeight: 44 }}
+                onClick={() => shareOutput(result.outputPath)}
               >
                 <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                Show in folder
+                Share
               </button>
             </div>
           )}

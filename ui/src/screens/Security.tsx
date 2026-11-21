@@ -7,7 +7,7 @@ import {
   isPdf,
   pdfSecurity,
   protectPdf,
-  revealOutput,
+  shareOutput,
   unlockPdf,
 } from "../lib/bridge";
 import type { PdfStrength, SecurityInfo, SecurityResult } from "../lib/types";
@@ -209,11 +209,11 @@ export function Security({
                   <button
                     type="button"
                     className="raised-sm btn"
-                    style={{ minHeight: 40, alignSelf: "flex-start" }}
-                    onClick={() => revealOutput(result.outputPath)}
+                    style={{ minHeight: 44, alignSelf: "flex-start" }}
+                    onClick={() => shareOutput(result.outputPath)}
                   >
                     <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                    Show in folder
+                    Share
                   </button>
                 </div>
               )}
@@ -416,7 +416,7 @@ function Switch({
         alignItems: "center",
         justifyContent: "space-between",
         gap: 12,
-        minHeight: 40,
+        minHeight: 44,
         textAlign: "left",
         fontSize: 14,
         fontWeight: 600,

@@ -9,7 +9,7 @@ import {
   formatSize,
   recentHistory,
   rerunRecipe,
-  revealOutput,
+  shareOutput,
   setPinned,
   storageUsage,
   tidyHistory,
@@ -128,7 +128,7 @@ export function Gallery({ onBack }: { onBack: () => void }) {
             <button
               type="button"
               className="raised-sm btn"
-              style={{ minHeight: 42 }}
+              style={{ minHeight: 44 }}
               disabled={tidying}
               onClick={tidy}
               title="Forget entries whose file is no longer there, and stored copies nothing points at"
@@ -352,7 +352,7 @@ function Entry({
         <button
           type="button"
           className="raised-sm btn"
-          style={{ minHeight: 40, fontSize: 12.5 }}
+          style={{ minHeight: 44, fontSize: 12.5 }}
           disabled={running}
           onClick={() => picker.current?.click()}
           title={row.replay.label}
@@ -405,11 +405,11 @@ function Entry({
             <button
               type="button"
               className="raised-sm btn"
-              style={{ minHeight: 36, fontSize: 12 }}
-              onClick={() => revealOutput(result.paths[0])}
+              style={{ minHeight: 44, fontSize: 12 }}
+              onClick={() => shareOutput(result.paths[0])}
             >
               <Icon path={ICONS.save} size={14} strokeWidth={2} />
-              Show in folder
+              Share
             </button>
           )}
         </div>
@@ -430,7 +430,7 @@ function Entry({
             <button
               type="button"
               className="raised-sm btn"
-              style={{ minHeight: 36, fontSize: 12, color: "var(--accent)" }}
+              style={{ minHeight: 44, fontSize: 12, color: "var(--accent)" }}
               onClick={forget}
             >
               Forget it
@@ -438,7 +438,7 @@ function Entry({
             <button
               type="button"
               className="raised-sm btn"
-              style={{ minHeight: 36, fontSize: 12 }}
+              style={{ minHeight: 44, fontSize: 12 }}
               onClick={() => setConfirming(false)}
             >
               Keep it

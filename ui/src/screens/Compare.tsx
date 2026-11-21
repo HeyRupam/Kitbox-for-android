@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { Icon, ICONS } from "../components/Icon";
-import { comparePdfs, formatSize, isDesktop, isPdf, revealOutput } from "../lib/bridge";
+import { comparePdfs, formatSize, isDesktop, isPdf, shareOutput } from "../lib/bridge";
 import type { CompareResult } from "../lib/types";
 
 /**
@@ -126,11 +126,11 @@ export function Compare({ onBack }: { onBack: () => void }) {
                 <button
                   type="button"
                   className="raised-sm btn"
-                  style={{ minHeight: 40 }}
-                  onClick={() => revealOutput(result.outputPath!)}
+                  style={{ minHeight: 44 }}
+                  onClick={() => shareOutput(result.outputPath!)}
                 >
                   <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                  Show the report
+                  Share the report
                 </button>
               )}
             </div>

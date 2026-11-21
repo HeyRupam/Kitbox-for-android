@@ -5,7 +5,6 @@ import {
   formatSize,
   isDesktop,
   outputFolder,
-  revealOutput,
   retention,
   retentionPreview,
   runRetention,
@@ -154,7 +153,7 @@ export function Settings({ onBack }: { onBack: () => void }) {
               <button
                 type="button"
                 className="raised-sm btn"
-                style={{ alignSelf: "flex-start", minHeight: 40 }}
+                style={{ alignSelf: "flex-start", minHeight: 44 }}
                 disabled={!wouldTake || wouldTake.forgotten === 0}
                 onClick={async () => {
                   if (!policy) return;
@@ -177,21 +176,15 @@ export function Settings({ onBack }: { onBack: () => void }) {
         style={{ borderRadius: "var(--r-panel)", padding: 24, gap: 10, maxWidth: 720 }}
       >
         <span style={{ fontSize: 15, fontWeight: 600 }}>Where finished files go</span>
+        <span style={{ fontSize: 12.5, lineHeight: 1.6 }}>
+          Inside Kitbox, where only Kitbox can read them. Nothing is asked of
+          your photos or your storage, and nothing leaves until you send it:
+          every result has a <span style={{ fontWeight: 600 }}>Share</span>{" "}
+          button, which hands that one file to the app you pick.
+        </span>
         <span className="pressed truncate" style={{ borderRadius: 12, padding: "10px 14px", fontSize: 12.5 }}>
           {folder || "…"}
         </span>
-        <div className="row" style={{ gap: 10 }}>
-          <button
-            type="button"
-            className="raised-sm btn"
-            style={{ minHeight: 42 }}
-            disabled={!folder}
-            onClick={() => revealOutput(folder)}
-          >
-            <Icon path={ICONS.save} size={16} strokeWidth={2} />
-            Open the folder
-          </button>
-        </div>
         <span style={{ fontSize: 11.5, color: "var(--text-subtle)", lineHeight: 1.6 }}>
           Nothing is ever overwritten: a second run of the same file becomes
           <span style={{ fontWeight: 600 }}> photo-kitbox-2.jpg</span>.

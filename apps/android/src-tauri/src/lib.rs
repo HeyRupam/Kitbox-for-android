@@ -132,6 +132,8 @@ struct AppState {
     model_dir: PathBuf,
     /// Where form presets are kept, as files you can edit.
     preset_dir: PathBuf,
+    /// Where `Incoming.kt` leaves what another app shared, if anything has.
+    incoming: PathBuf,
 }
 
 #[derive(Debug, Deserialize)]
@@ -845,18 +847,6 @@ struct OcrResponse {
     size: u64,
 }
 
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct HtmlResponse {
-    output_path: String,
-    pages: u32,
-    source: String,
-    size: u64,
-    warnings: Vec<String>,
-    note: String,
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CutoutRequest {
@@ -924,20 +914,6 @@ struct FacesResponse {
     size: u64,
     note: String,
     warnings: Vec<String>,
-}
-
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ShotResponse {
-    output_path: String,
-    width: u32,
-    height: u32,
-    source: String,
-    size: u64,
-    preview_url: String,
-    warnings: Vec<String>,
-    note: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1895,7 +1871,6 @@ async fn ocr_pdf(state: State<'_, AppState>, request: OcrRequest) -> Result<OcrR
     }
 }
 
-
 #[tauri::command]
 async fn remove_background(
     state: State<'_, AppState>,
@@ -2095,7 +2070,6 @@ async fn blur_faces(
         warnings: report.warnings,
     })
 }
-
 
 #[tauri::command]
 async fn adjust_image(
@@ -2750,7 +2724,6 @@ pub struct LoadedFile {
     bytes: Wire,
 }
 
-
 /// The last result, kept for a frontend that wasn't listening yet.
 ///
 /// A launch from Explorer starts the app and emits before the screen has
@@ -2758,15 +2731,145 @@ pub struct LoadedFile {
 /// by the menu — which is most of the time.
 static LAST_RUN: Mutex<Option<ShellRun>> = Mutex::new(None);
 
-/// Take whatever a right-click left for the screen.
+/// Take whatever another app shared, for the screen to open.
+///
+/// Two sources, in order. `LAST_RUN` is the Windows shell's slot, kept
+/// because the shape is right and the batch path still fills it. The staging
+/// manifest is Android's: `Incoming.kt` writes it when a share starts the
+/// activity, which is usually before this page exists to be told.
 #[tauri::command]
-async fn take_shell_run() -> Result<Option<ShellRun>, String> {
-    let mut guard = LAST_RUN.lock().map_err(|_| "busy")?;
-    Ok(guard.take())
+async fn take_shell_run(state: State<'_, AppState>) -> Result<Option<ShellRun>, String> {
+    if let Some(run) = LAST_RUN.lock().map_err(|_| "busy")?.take() {
+        return Ok(Some(run));
+    }
+    take_incoming(&state.incoming)
 }
 
+/// One staged file, as `Incoming.kt` wrote it down.
+#[derive(Debug, Deserialize)]
+struct Staged {
+    name: String,
+    path: String,
+}
 
+/// Read the staging manifest and clear it.
+///
+/// Taking rather than reading: the files are handed over once, and a share
+/// that has been opened should not reappear the next time the app is resumed.
+/// The manifest goes first, so a batch that cannot be read is still not
+/// offered a second time.
+fn take_incoming(manifest: &Path) -> Result<Option<ShellRun>, String> {
+    let text = match std::fs::read_to_string(manifest) {
+        Ok(text) => text,
+        // Nothing was shared, which is the ordinary case on every start.
+        Err(_) => return Ok(None),
+    };
+    let _ = std::fs::remove_file(manifest);
 
+    let staged: Vec<Staged> = serde_json::from_str(&text)
+        .map_err(|e| format!("the shared files could not be read: {e}"))?;
+
+    let mut files = Vec::new();
+    for item in staged {
+        match std::fs::read(&item.path) {
+            Ok(bytes) => files.push(LoadedFile { name: item.name, bytes: Wire(bytes) }),
+            // One file that has gone should not lose the rest of a batch.
+            Err(e) => eprintln!("incoming: {} could not be read: {e}", item.name),
+        }
+        let _ = std::fs::remove_file(&item.path);
+    }
+
+    if files.is_empty() {
+        return Ok(None);
+    }
+
+    Ok(Some(ShellRun {
+        kind: "open".into(),
+        summary: format!(
+            "{} shared {}",
+            files.len(),
+            if files.len() == 1 { "file" } else { "files" }
+        ),
+        outcomes: Vec::new(),
+        paths: Vec::new(),
+        files,
+        folder: String::new(),
+    }))
+}
+
+/// Hand a finished file to another app.
+///
+/// What "Show in folder" became. The folder it would open is private to this
+/// app and no file manager will show it, so the button offers the file to
+/// wherever it is actually going instead.
+#[tauri::command]
+async fn share_output(path: String) -> Result<(), String> {
+    share_file(&path)
+}
+
+/// Call `Sharing.shareFile` with the application context.
+///
+/// Deliberately the only JNI in the shell. Everything that needs to know how
+/// Android thinks - providers, grants, chooser flags - is in `Sharing.kt`, so
+/// this end is one static call and the error handling around it.
+#[cfg(target_os = "android")]
+fn share_file(path: &str) -> Result<(), String> {
+    use jni::objects::{JClass, JObject, JValue};
+
+    let ctx = ndk_context::android_context();
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }
+        .map_err(|e| format!("no Java VM: {e}"))?;
+    let mut env = vm.attach_current_thread().map_err(|e| format!("no JNI thread: {e}"))?;
+
+    // The application context, not the activity: that is what tao leaves
+    // behind on the way up, and it is enough, because the chooser is started
+    // in a task of its own anyway.
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+
+    // A thread attached from Rust gets the system class loader, which cannot
+    // see anything out of the APK - `FindClass` on a Kotlin class of ours
+    // fails there. The application's own loader can, so ask it.
+    let class = (|| -> Result<JClass, jni::errors::Error> {
+        let loader =
+            env.call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+        let wanted = env.new_string("com.kitbox.android.Sharing")?;
+        let class = env
+            .call_method(
+                &loader,
+                "loadClass",
+                "(Ljava/lang/String;)Ljava/lang/Class;",
+                &[JValue::Object(&wanted)],
+            )?
+            .l()?;
+        Ok(JClass::from(class))
+    })()
+    .map_err(|e| format!("Sharing could not be found: {e}"))?;
+
+    let jpath = env.new_string(path).map_err(|e| e.to_string())?;
+    let called = env.call_static_method(
+        &class,
+        "shareFile",
+        "(Landroid/content/Context;Ljava/lang/String;)V",
+        &[JValue::Object(&context), JValue::Object(&jpath)],
+    );
+
+    // A pending Java exception has to be cleared, or the next JNI call on
+    // this thread fails carrying this one - which reads in the log as the
+    // wrong thing having gone wrong.
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+        return Err("the share sheet could not be opened".into());
+    }
+    called.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// There is no share sheet off Android, and the host build exists only for
+/// the engine tests. Said rather than silently doing nothing.
+#[cfg(not(target_os = "android"))]
+fn share_file(_path: &str) -> Result<(), String> {
+    Err("the share sheet is Android's".into())
+}
 
 /// Keep an entry whatever else is tidied away.
 ///
@@ -2783,18 +2886,6 @@ async fn set_pinned(
     store.set_pinned(&hash, pinned).map_err(|e| e.to_string())?;
     Ok(pinned)
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 /// One file in a chain, enough to draw it.
 #[derive(Debug, Serialize)]
@@ -3103,8 +3194,6 @@ fn rename_to(name: &str, extension: &str) -> String {
     let stem = Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or("file");
     format!("{stem}.{extension}")
 }
-
-
 
 #[tauri::command]
 async fn pdf_to_markdown(
@@ -4238,8 +4327,6 @@ mod tests {
         assert!(options.pages.is_none());
     }
 
-
-
     #[test]
     fn the_screens_read_the_keys_the_responses_actually_carry() {
         // Serialising the other way: a renamed field here shows up as
@@ -4356,19 +4443,6 @@ mod tests {
         .unwrap();
         for key in ["ready", "bytes", "folder", "sources"] {
             assert!(models.get(key).is_some(), "the OCR screen reads '{key}'");
-        }
-
-        let html_out = serde_json::to_value(HtmlResponse {
-            output_path: "out.pdf".into(),
-            pages: 1,
-            source: "https://example.com".into(),
-            size: 10,
-            warnings: Vec::new(),
-            note: "n".into(),
-        })
-        .unwrap();
-        for key in ["outputPath", "pages", "source", "size", "warnings", "note"] {
-            assert!(html_out.get(key).is_some(), "the web-page screen reads '{key}'");
         }
     }
 
@@ -4611,8 +4685,6 @@ pub mod presets;
 pub mod recipe;
 pub mod retention;
 
-
-
 /// Which tool a transform came from, so history distinguishes a resize from a
 /// crop instead of lumping them together.
 fn transform_name(op: &TransformOp) -> &'static str {
@@ -4729,11 +4801,20 @@ pub fn run() {
                 eprintln!("presets: the folder could not be prepared: {e}");
             }
 
+            // Where `Incoming.kt` puts what another app shared. Both
+            // sides name the cache directory rather than passing a path
+            // across, and the boot line below prints it so a mismatch shows
+            // up at once rather than as a share that silently never arrives.
+            let cache_dir = app.path().app_cache_dir()?;
+            std::fs::create_dir_all(&cache_dir)?;
+            let incoming = cache_dir.join("incoming.json");
+
             app.manage(AppState {
                 store: Mutex::new(store),
                 output_dir,
                 model_dir,
                 preset_dir: preset_dir.clone(),
+                incoming,
             });
 
             // The retention rule, if there is one. Before anything else can
@@ -4762,6 +4843,7 @@ pub fn run() {
             }
 
             println!("kitbox: data at {}", data_dir.display());
+            println!("kitbox: shares arrive in {}", cache_dir.display());
             println!("kitbox: {workers} worker threads");
             println!("kitbox: {}", engine_self_check());
             Ok(())
@@ -4814,6 +4896,7 @@ pub fn run() {
             delete_recipe,
             run_recipe,
             take_shell_run,
+            share_output,
             tidy_history,
             count_missing,
             list_presets,

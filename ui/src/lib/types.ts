@@ -968,8 +968,8 @@ export interface ShellRun {
   summary: string;
   outcomes: BatchOutcome[];
   paths: string[];
-  /** For "open": the files themselves. */
-  files: { name: string; bytes: number[] }[];
+  /** For "open": the files themselves, base64 as `Wire` sends them. */
+  files: { name: string; bytes: string | number[] }[];
   folder: string;
 }
 

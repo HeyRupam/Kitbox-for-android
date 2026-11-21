@@ -22,9 +22,7 @@ fn photograph(w: u32, h: u32) -> Vec<u8> {
         ((seed >> 33) as f64) / (u32::MAX as f64 / 2.0)
     };
     let blobs: Vec<(f64, f64, f64, [f64; 3])> = (0..40)
-        .map(|_| {
-            (rnd() * w as f64, rnd() * h as f64, 150.0 + rnd() * 900.0, [rnd(), rnd(), rnd()])
-        })
+        .map(|_| (rnd() * w as f64, rnd() * h as f64, 150.0 + rnd() * 900.0, [rnd(), rnd(), rnd()]))
         .collect();
 
     for (x, y, px) in img.enumerate_pixels_mut() {

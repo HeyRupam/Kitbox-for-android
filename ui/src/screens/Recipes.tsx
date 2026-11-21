@@ -6,7 +6,7 @@ import {
   formatSize,
   isDesktop,
   recipes as listRecipes,
-  revealOutput,
+  shareOutput,
   runRecipe,
   saveRecipe,
 } from "../lib/bridge";
@@ -228,11 +228,11 @@ function Run({
               <button
                 type="button"
                 className="raised-sm btn"
-                style={{ alignSelf: "flex-start", minHeight: 40 }}
-                onClick={() => revealOutput(result.paths[0])}
+                style={{ alignSelf: "flex-start", minHeight: 44 }}
+                onClick={() => shareOutput(result.paths[0])}
               >
                 <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                Show in folder
+                Share
               </button>
             )}
           </div>
@@ -246,7 +246,7 @@ function Run({
             <button
               type="button"
               className="raised-sm btn"
-              style={{ alignSelf: "flex-start", minHeight: 42 }}
+              style={{ alignSelf: "flex-start", minHeight: 44 }}
               onClick={() => picker.current?.click()}
             >
               {files.length === 0 ? "Choose files" : "Choose different files"}
@@ -466,7 +466,7 @@ function Editor({
 function StepFields({ step, onChange }: { step: Step; onChange: (step: Step) => void }) {
   const field: React.CSSProperties = {
     borderRadius: 10,
-    minHeight: 38,
+    minHeight: 44,
     padding: "0 11px",
     fontSize: 12.5,
     border: "none",
@@ -525,7 +525,7 @@ function StepFields({ step, onChange }: { step: Step; onChange: (step: Step) => 
               className={step.degrees === degrees ? "pressed" : "raised-sm"}
               style={{
                 borderRadius: 10,
-                minHeight: 38,
+                minHeight: 44,
                 padding: "0 12px",
                 fontSize: 12,
                 color: step.degrees === degrees ? "var(--accent)" : undefined,
@@ -551,7 +551,7 @@ function StepFields({ step, onChange }: { step: Step; onChange: (step: Step) => 
               className={step.format === format ? "pressed" : "raised-sm"}
               style={{
                 borderRadius: 10,
-                minHeight: 38,
+                minHeight: 44,
                 padding: "0 12px",
                 fontSize: 12,
                 color: step.format === format ? "var(--accent)" : undefined,

@@ -7,7 +7,7 @@ import {
   isDesktop,
   isPdf,
   modelsReady,
-  revealOutput,
+  shareOutput,
   upscaleEstimate,
   upscaleImage,
 } from "../lib/bridge";
@@ -331,7 +331,7 @@ export function Upscale({
                   <button
                     type="button"
                     className="raised-sm btn"
-                    style={{ minHeight: 38, fontSize: 12 }}
+                    style={{ minHeight: 44, fontSize: 12 }}
                     disabled={fetching}
                     onClick={download}
                   >
@@ -376,11 +376,11 @@ export function Upscale({
               <button
                 type="button"
                 className="raised-sm btn"
-                style={{ minHeight: 40 }}
-                onClick={() => revealOutput(result.outputPath)}
+                style={{ minHeight: 44 }}
+                onClick={() => shareOutput(result.outputPath)}
               >
                 <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                Show in folder
+                Share
               </button>
             </div>
           )}

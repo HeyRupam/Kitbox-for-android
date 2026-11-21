@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Icon, ICONS } from "../components/Icon";
-import { cropPdf, formatSize, isDesktop, isPdf, pdfPreviews, revealOutput } from "../lib/bridge";
+import { cropPdf, formatSize, isDesktop, isPdf, pdfPreviews, shareOutput } from "../lib/bridge";
 import type { CropResult, CropSpec } from "../lib/types";
 
 type Mode = "margins" | "percent" | "auto";
@@ -335,11 +335,11 @@ export function CropPdf({
               <button
                 type="button"
                 className="raised-sm btn"
-                style={{ minHeight: 40 }}
-                onClick={() => revealOutput(result.outputPath)}
+                style={{ minHeight: 44 }}
+                onClick={() => shareOutput(result.outputPath)}
               >
                 <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                Show in folder
+                Share
               </button>
             </div>
           )}
@@ -376,7 +376,7 @@ function Field({
       <label htmlFor={id} style={{ fontSize: 12, color: "var(--text-subtle)" }}>
         {label}
       </label>
-      <span className="pressed field" style={{ minWidth: 0, padding: "0 8px", minHeight: 42 }}>
+      <span className="pressed field" style={{ minWidth: 0, padding: "0 8px", minHeight: 44 }}>
         <input
           id={id}
           type="number"

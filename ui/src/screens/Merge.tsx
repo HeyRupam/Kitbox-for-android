@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { Icon, ICONS } from "../components/Icon";
-import { formatSize, isDesktop, isPdf, mergePdfs, revealOutput } from "../lib/bridge";
+import { formatSize, isDesktop, isPdf, mergePdfs, shareOutput } from "../lib/bridge";
 import type { PageOpResult } from "../lib/types";
 
 /** Combine PDFs end to end. The order in this list is the order in the result. */
@@ -186,11 +186,11 @@ export function Merge({
               <button
                 type="button"
                 className="raised-sm btn"
-                style={{ minHeight: 40 }}
-                onClick={() => revealOutput(result.outputPath)}
+                style={{ minHeight: 44 }}
+                onClick={() => shareOutput(result.outputPath)}
               >
                 <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                Show in folder
+                Share
               </button>
             </div>
           )}

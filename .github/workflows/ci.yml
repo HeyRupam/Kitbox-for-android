@@ -1,7 +1,10 @@
 # What has to be true before anything is merged.
 #
-# Windows only, deliberately: the desktop shell talks to WebView2 and the
-# Windows registry, and the engine is the part that is portable.
+# Windows only, which is a smaller claim than it used to be: the desktop
+# shell this repository was cloned from is no longer in the workspace, and
+# everything that is - the engine, the store, the CLI and the Android
+# shell - compiles for the host anyway. The runner stays Windows because it
+# is the machine the port is developed on, not because the code needs it.
 
 name: CI
 

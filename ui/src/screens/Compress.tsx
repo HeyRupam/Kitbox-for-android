@@ -8,7 +8,7 @@ import {
   inspectPdf,
   isDesktop,
   isPdf,
-  revealOutput,
+  shareOutput,
 } from "../lib/bridge";
 import { SizeInspector } from "../components/SizeInspector";
 import { encodeAtQuality } from "../lib/browserEngine";
@@ -527,10 +527,10 @@ export function Compress({
                 <button
                   type="button"
                   className="raised-sm btn"
-                  onClick={() => revealOutput(result.outputPath!)}
+                  onClick={() => shareOutput(result.outputPath!)}
                 >
                   <Icon path={ICONS.save} size={18} strokeWidth={2} />
-                  Show in folder
+                  Share
                 </button>
               ) : (
                 <a

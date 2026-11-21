@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Icon, ICONS } from "../components/Icon";
-import { fillForm, formFields, isDesktop, isPdf, revealOutput } from "../lib/bridge";
+import { fillForm, formFields, isDesktop, isPdf, shareOutput } from "../lib/bridge";
 import type { FillResult, FormField } from "../lib/types";
 
 /**
@@ -236,11 +236,11 @@ export function Forms({
               <button
                 type="button"
                 className="raised-sm btn"
-                style={{ minHeight: 40 }}
-                onClick={() => revealOutput(result.outputPath)}
+                style={{ minHeight: 44 }}
+                onClick={() => shareOutput(result.outputPath)}
               >
                 <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                Show in folder
+                Share
               </button>
             </div>
           )}

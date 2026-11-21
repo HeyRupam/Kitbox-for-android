@@ -1,5 +1,6 @@
 package com.kitbox.android
 
+import android.content.Intent
 import android.os.Bundle
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
@@ -19,6 +20,25 @@ class MainActivity : TauriActivity() {
     }
 
     enableEdgeToEdge()
+
+    // Read before the webview exists, because a share is one of the ways this
+    // activity gets started: by the time the page can be told anything, the
+    // intent that opened it has already been handled. Staged to disk instead,
+    // where it waits for the page to ask.
+    Incoming.stage(this, intent)
+
     super.onCreate(savedInstanceState)
+  }
+
+  /**
+   * A share arriving while Kitbox is already open.
+   *
+   * The activity is `singleTask`, so this is where the second and every later
+   * share lands. The page re-reads the staging area whenever it comes back to
+   * the foreground, which is immediately after this.
+   */
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    Incoming.stage(this, intent)
   }
 }

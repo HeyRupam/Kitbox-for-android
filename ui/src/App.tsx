@@ -159,15 +159,39 @@ export function App() {
 
   useEffect(() => {
     let stop: (() => void) | undefined;
-    takeShellRun()
-      .then((run) => run && acceptShellRun(run))
-      .catch(() => undefined);
+    const ask = () =>
+      takeShellRun()
+        .then((run) => run && acceptShellRun(run))
+        .catch(() => undefined);
+
+    ask();
     onShellRun(acceptShellRun)
       .then((unlisten) => {
         stop = unlisten;
       })
       .catch(() => undefined);
-    return () => stop?.();
+
+    // A share that arrives while Kitbox is already open lands in the
+    // activity's onNewIntent, which stages the files and nothing more - there
+    // is no way from Kotlin into a running page, and inventing one would mean
+    // a plugin and a channel for a single event. Coming back to the
+    // foreground is the signal instead, and asking costs one call that
+    // almost always finds nothing.
+    //
+    // Both events, because which of them the webview gets on resume is the
+    // activity's business rather than ours, and `ask` taking at most once
+    // makes a double fire harmless.
+    const onReturn = () => {
+      if (document.visibilityState === "visible") ask();
+    };
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+
+    return () => {
+      stop?.();
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+    };
   }, [acceptShellRun]);
 
   // Android's back gesture is the only way back on a phone, and the system

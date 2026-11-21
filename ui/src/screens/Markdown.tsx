@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Icon, ICONS } from "../components/Icon";
-import { isDesktop, isPdf, pdfToMarkdown, revealOutput } from "../lib/bridge";
+import { isDesktop, isPdf, pdfToMarkdown, shareOutput } from "../lib/bridge";
 import type { MarkdownResult } from "../lib/types";
 
 /**
@@ -219,7 +219,7 @@ export function Markdown({
                 <button
                   type="button"
                   className="raised-sm btn"
-                  style={{ minHeight: 40 }}
+                  style={{ minHeight: 44 }}
                   onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(result.markdown);
@@ -236,11 +236,11 @@ export function Markdown({
                 <button
                   type="button"
                   className="raised-sm btn"
-                  style={{ minHeight: 40 }}
-                  onClick={() => revealOutput(result.outputPath!)}
+                  style={{ minHeight: 44 }}
+                  onClick={() => shareOutput(result.outputPath!)}
                 >
                   <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                  Show in folder
+                  Share
                 </button>
               )}
             </div>

@@ -41,7 +41,14 @@ rayon.workspace = true
 #                                   scoped storage without a foreground service
 #   clipboard-win, webview2-com, windows, winreg - Windows, obviously
 #   tauri-plugin-opener           - "reveal in folder" has no meaning here; the
-#                                   share sheet replaces it
+#                                   share sheet replaces it, in Sharing.kt
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The share sheet is one static call into Kotlin, and these are what make it.
+# Neither is a new download: tao already pulls both in, and `ndk-context` is
+# where it leaves the JavaVM and the application context on the way up.
+jni = "0.21"
+ndk-context = "0.1"
 
 [features]
 # Same reasoning as the Windows shell: on by default so an ordinary build

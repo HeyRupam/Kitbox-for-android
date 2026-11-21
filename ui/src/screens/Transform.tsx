@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Icon, ICONS } from "../components/Icon";
-import { formatSize, isDesktop, isPdf, revealOutput, transformImage } from "../lib/bridge";
+import { formatSize, isDesktop, isPdf, shareOutput, transformImage } from "../lib/bridge";
 import type {
   Flip,
   OutputFormat,
@@ -429,11 +429,11 @@ export function Transform({
               <button
                 type="button"
                 className="raised-sm btn"
-                style={{ minHeight: 40 }}
-                onClick={() => revealOutput(result.outputPath)}
+                style={{ minHeight: 44 }}
+                onClick={() => shareOutput(result.outputPath)}
               >
                 <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                Show in folder
+                Share
               </button>
             </div>
           )}

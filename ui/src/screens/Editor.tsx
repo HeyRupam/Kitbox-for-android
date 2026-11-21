@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Icon, ICONS } from "../components/Icon";
-import { adjustImage, formatSize, isDesktop, isPdf, revealOutput } from "../lib/bridge";
+import { adjustImage, formatSize, isDesktop, isPdf, shareOutput } from "../lib/bridge";
 import type { AdjustOptions, AdjustResult } from "../lib/types";
 
 const NOTHING: AdjustOptions = {
@@ -326,11 +326,11 @@ export function Editor({
               <button
                 type="button"
                 className="raised-sm btn"
-                style={{ minHeight: 40 }}
-                onClick={() => revealOutput(saved.outputPath as string)}
+                style={{ minHeight: 44 }}
+                onClick={() => shareOutput(saved.outputPath as string)}
               >
                 <Icon path={ICONS.save} size={16} strokeWidth={2} />
-                Show in folder
+                Share
               </button>
             </div>
           )}

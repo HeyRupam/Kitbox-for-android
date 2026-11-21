@@ -22,6 +22,40 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+
+            <!--
+                Share to Kitbox. This is what replaces the Explorer
+                right-click menu, and on a phone it reaches further: the photo
+                is already open in Gallery and the scan already in the scanner
+                app, which is where someone decides they need it smaller.
+
+                Only the types the engine can actually open are claimed. An
+                app that offers itself for everything and then refuses the
+                file is worse than one that never appeared in the sheet.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+
+            <!-- "Open with", from a file manager or a mail attachment. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:mimeType="image/*" />
+                <data android:scheme="content" android:mimeType="application/pdf" />
+                <data android:scheme="file" android:mimeType="image/*" />
+                <data android:scheme="file" android:mimeType="application/pdf" />
+            </intent-filter>
         </activity>
 
         <provider
