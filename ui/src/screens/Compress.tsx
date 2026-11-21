@@ -157,6 +157,7 @@ export function Compress({
             ref={fileRef}
             type="file"
             multiple
+            accept="image/*,application/pdf"
             hidden
             onChange={(e) => onFiles([...(e.target.files ?? [])])}
           />
