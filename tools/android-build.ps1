@@ -42,13 +42,21 @@ $gradleAbi = @{ "x86_64" = "X86_64"; "arm64" = "Arm64"; "arm" = "Arm"; "x86" = "
 $profile = if ($Release) { "release" } else { "debug" }
 $config  = if ($Release) { "Release" } else { "Debug" }
 
-Write-Host "`n== 1/4  cargo ($triple, $profile) =="
+Write-Host "`n== 1/5  interface =="
+# Not optional, and not an optimisation. `tauri android build` runs this as
+# its beforeBuildCommand; driving gradle directly skips it, and then the APK
+# carries whatever ui/dist happened to hold. A stale bundle looks exactly like
+# a broken feature, and costs an afternoon to tell apart.
+& npm --prefix (Join-Path $root "ui") run build
+if ($LASTEXITCODE -ne 0) { throw "the interface did not build" }
+
+Write-Host "`n== 2/5  cargo ($triple, $profile) =="
 $cargoArgs = @("build", "-p", "kitbox-android", "--target", $triple)
 if ($Release) { $cargoArgs += "--release" }
 & cargo @cargoArgs
 if ($LASTEXITCODE -ne 0) { throw "cargo failed" }
 
-Write-Host "`n== 2/4  copying the library into jniLibs (not symlinking) =="
+Write-Host "`n== 3/5  copying the library into jniLibs (not symlinking) =="
 $so = Join-Path $root "target\$triple\$profile\libkitbox_lib.so"
 $dest = Join-Path $root "apps\android\src-tauri\gen\android\app\src\main\jniLibs\$jniDir"
 New-Item -ItemType Directory -Force $dest | Out-Null
@@ -56,7 +64,7 @@ Copy-Item $so $dest -Force
 $mb = [math]::Round((Get-Item $so).Length / 1MB, 1)
 Write-Host "    $mb MB -> $dest"
 
-Write-Host "`n== 3/4  gradle =="
+Write-Host "`n== 4/5  gradle =="
 $env:JAVA_HOME = if ($env:JAVA_HOME) { $env:JAVA_HOME } else { "C:\Program Files\Android\Android Studio\jbr" }
 Push-Location (Join-Path $root "apps\android\src-tauri\gen\android")
 try {
@@ -65,7 +73,7 @@ try {
 } finally { Pop-Location }
 
 $apk = Join-Path $root "apps\android\src-tauri\gen\android\app\build\outputs\apk\$Abi\$($profile)\app-$Abi-$profile.apk"
-Write-Host "`n== 4/4  $apk"
+Write-Host "`n== 5/5  $apk"
 if (Test-Path $apk) { Write-Host "    $([math]::Round((Get-Item $apk).Length / 1MB, 1)) MB" }
 
 if ($Install) {
