@@ -1,0 +1,51 @@
+# Where this came from
+
+This repository is a clone of **Kitbox for Windows** at commit `873005f`,
+taken on 2026-11-21. It is not a fork in the GitHub sense and not a fresh
+start: the engine, the store, the CLI and the whole React interface arrived
+here finished and tested, and the Android work is built on top of them.
+
+The Windows repository is **frozen as far as this one is concerned**. Nothing
+flows back. Its push URL is deliberately set to a string that is not a URL, so
+`git push windows` fails rather than doing something regrettable:
+
+    windows  C:/Projects/Multi-tools                     (fetch)
+    windows  DISABLED_the_windows_repo_is_frozen         (push)
+
+## Asking what Android changed
+
+Because the history is real rather than a flattened copy, git answers this
+directly and there is no manifest to keep in step:
+
+```powershell
+# everything this port has touched, by file
+git diff --stat 873005f
+
+# has the engine been modified since the copy?
+git diff --stat 873005f -- crates/mt-core crates/mt-store
+
+# what did a file look like on Windows?
+git show 873005f:ui/src/screens/Compress.tsx
+```
+
+The expected answer to the second one, for most of the port, is **one file**:
+`crates/mt-core/src/engine/image/watermark.rs`, which gains two Android font
+paths to its `FONT_CANDIDATES` list. That list is strings the shell resolves,
+not filesystem access, so the crate keeps its no-platform-dependencies rule.
+If that command ever shows more than it should, something has gone wrong and
+this is how you find out.
+
+## What was removed, and when
+
+`apps/desktop/` is Windows-only — WebView2 COM, the registry, global
+shortcuts, folder watching. It stays in the tree until `apps/android/` exists
+and has taken what it needs from it, then it is deleted in its own commit, so
+the history shows the move rather than a gap.
+
+## The things that did not survive the port
+
+Recorded here so the reason is not lost: the clipboard hotkey (Android has no
+global hotkeys and no background clipboard access since Android 10), watched
+folders (would need a permanent foreground service, and scoped storage makes
+the idea unsound), and the Explorer context menu (replaced by the Android
+share sheet, which is the same idea in Android's own grammar).

@@ -14,3 +14,23 @@ apps/desktop/src-tauri/gen/schemas/
 
 # Whatever a machine happens to have open.
 .claude/settings.local.json
+
+# ---------- Android ----------
+# Build outputs under the Android shell, same anchoring discipline as above.
+/apps/android/src-tauri/target/
+apps/android/src-tauri/gen/schemas/
+
+# Gradle and the NDK leave a lot behind. `gen/android` itself IS committed —
+# it holds the manifest, the Kotlin and build.gradle.kts, which are source —
+# but nothing a build puts inside it is.
+apps/android/src-tauri/gen/android/.gradle/
+apps/android/src-tauri/gen/android/build/
+apps/android/src-tauri/gen/android/app/build/
+apps/android/src-tauri/gen/android/.cxx/
+apps/android/src-tauri/gen/android/local.properties
+
+# Signing material. If one of these is ever committed, the key is burned and
+# every release signed with it has to be re-keyed, so the rule is broad.
+*.jks
+*.keystore
+keystore.properties
