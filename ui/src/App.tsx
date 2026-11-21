@@ -93,6 +93,18 @@ const BUILT: string[] = TOOLS.filter((t) => t.status === "ready").map((t) => t.i
 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ name: "home" });
+
+  /** Open a screen, and give the back gesture something to unwind. */
+  const openScreen = useCallback((next: Screen) => {
+    setScreen(next);
+    if (next.name !== "home") window.history.pushState({ kitbox: next.name }, "");
+  }, []);
+
+  /** Leave the current screen the same way the system back would. */
+  const goHome = useCallback(() => {
+    if (window.history.state?.kitbox) window.history.back();
+    else setScreen({ name: "home" });
+  }, []);
   const [surface, setSurface] = useState<Surface>("images");
   const [category, setCategory] = useState<string>("all");
   const [files, setFiles] = useState<File[]>([]);
@@ -110,7 +122,7 @@ export function App() {
 
   const openTool = useCallback((toolId: string, incoming?: File[]) => {
     if (incoming?.length) setFiles(incoming);
-    setScreen({ name: "tool", toolId });
+    openScreen({ name: "tool", toolId });
   }, []);
 
   // Files dropped anywhere outside a screen that handles them land on the
@@ -137,7 +149,7 @@ export function App() {
       }
       setHanded({ summary: run.summary, outcomes: run.outcomes, paths: run.paths });
       setSurface("images");
-      setScreen({ name: "tool", toolId: "image-batch" });
+      openScreen({ name: "tool", toolId: "image-batch" });
     },
     [acceptFiles],
   );
@@ -155,10 +167,22 @@ export function App() {
     return () => stop?.();
   }, [acceptShellRun]);
 
+  // Android's back gesture is the only way back on a phone, and the system
+  // closes the app when the page has nowhere to go. Tauri's activity asks the
+  // webview first, so one history entry per open screen is enough: back then
+  // unwinds them one at a time. The in-app chevron asks the history to move
+  // rather than setting state itself, so the two can never disagree about
+  // where you are.
+  useEffect(() => {
+    const onPop = () => setScreen({ name: "home" });
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
   const tool = screen.name === "tool" ? findTool(screen.toolId) : undefined;
 
   return (
-    <div style={{ display: "flex", height: "100%", gap: 22, padding: 22 }}>
+    <div className="app-shell">
       <Rail
         screen={screen}
         surface={surface}
@@ -168,13 +192,13 @@ export function App() {
         onSurface={(s) => {
           setSurface(s);
           setCategory("all");
-          setScreen({ name: "home" });
+          goHome();
         }}
         onCategory={(c) => {
           setCategory(c);
-          setScreen({ name: "home" });
+          goHome();
         }}
-        onScreen={setScreen}
+        onScreen={openScreen}
         onAccent={setAccent}
       />
 
@@ -187,7 +211,7 @@ export function App() {
         <ErrorBoundary
           what={tool?.name ?? SCREEN_NAMES[screen.name]}
           resetKey={screen.name === "tool" ? `tool:${screen.toolId}` : screen.name}
-          onBack={() => setScreen({ name: "home" })}
+          onBack={goHome}
         >
         {screen.name === "home" && (
           <Home
@@ -195,7 +219,7 @@ export function App() {
             category={category}
             onOpenTool={openTool}
             onFiles={acceptFiles}
-            onOpenGallery={() => setScreen({ name: "gallery" })}
+            onOpenGallery={() => openScreen({ name: "gallery" })}
           />
         )}
 
@@ -203,21 +227,21 @@ export function App() {
           <Compress
             files={files}
             onFiles={setFiles}
-            onBack={() => setScreen({ name: "home" })}
+            onBack={goHome}
             startPreset={pendingPreset}
           />
         )}
 
         {screen.name === "tool" && tool && PAGE_TOOLS.includes(tool.id) && (
-          <Pages files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Pages files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-from-jpg" && (
-          <ToPdf files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <ToPdf files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "image-meme" && (
-          <Meme files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Meme files={files} onFiles={setFiles} onBack={goHome} />
         )}
         {screen.name === "tool" &&
           tool &&
@@ -228,77 +252,77 @@ export function App() {
               handed={handed}
               onBack={() => {
                 setHanded(null);
-                setScreen({ name: "home" });
+                goHome();
               }}
             />
           )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-to-pdfa" && (
-          <Archive files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Archive files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "image-editor" && (
-          <Editor files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Editor files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "image-blur-face" && (
-          <Faces files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Faces files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "image-upscale" && (
-          <Upscale files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Upscale files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "image-removebg" && (
-          <Cutout files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Cutout files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-ocr" && (
-          <Ocr files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Ocr files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-annotate" && (
-          <Annotate files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Annotate files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-forms" && (
-          <Forms files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Forms files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-redact" && (
-          <Redact files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Redact files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-sign" && (
-          <Sign files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Sign files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-scan" && (
-          <Scan files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Scan files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-compare" && (
-          <Compare onBack={() => setScreen({ name: "home" })} />
+          <Compare onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-to-markdown" && (
-          <Markdown files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Markdown files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-repair" && (
-          <Repair files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Repair files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-crop" && (
-          <CropPdf files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <CropPdf files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-page-numbers" && (
-          <Numbers files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Numbers files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && (tool.id === "pdf-watermark" || tool.id === "image-watermark") && (
-          <Watermark files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Watermark files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && SECURITY_TOOLS[tool.id] && (
@@ -306,7 +330,7 @@ export function App() {
             mode={SECURITY_TOOLS[tool.id]}
             files={files}
             onFiles={setFiles}
-            onBack={() => setScreen({ name: "home" })}
+            onBack={goHome}
           />
         )}
 
@@ -315,27 +339,27 @@ export function App() {
             tool={TRANSFORM_TOOLS[tool.id]}
             files={files}
             onFiles={setFiles}
-            onBack={() => setScreen({ name: "home" })}
+            onBack={goHome}
           />
         )}
 
         {screen.name === "tool" && tool && tool.id === "pdf-merge" && (
-          <Merge files={files} onFiles={setFiles} onBack={() => setScreen({ name: "home" })} />
+          <Merge files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
         {screen.name === "tool" && tool && !BUILT.includes(tool.id) && (
-          <NotBuiltYet name={tool.name} onBack={() => setScreen({ name: "home" })} />
+          <NotBuiltYet name={tool.name} onBack={goHome} />
         )}
 
-        {screen.name === "gallery" && <Gallery onBack={() => setScreen({ name: "home" })} />}
+        {screen.name === "gallery" && <Gallery onBack={goHome} />}
 
-        {screen.name === "recipes" && <Recipes onBack={() => setScreen({ name: "home" })} />}
+        {screen.name === "recipes" && <Recipes onBack={goHome} />}
 
-        {screen.name === "settings" && <Settings onBack={() => setScreen({ name: "home" })} />}
+        {screen.name === "settings" && <Settings onBack={goHome} />}
 
         {screen.name === "presets" && (
           <Presets
-            onBack={() => setScreen({ name: "home" })}
+            onBack={goHome}
             onUse={(preset) => {
               // Carried across rather than re-picked: you chose it here, and
               // choosing it again on the next screen is a step for nothing.

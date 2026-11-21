@@ -348,3 +348,18 @@ input[type="range"]::-webkit-slider-thumb {
     animation: none !important;
   }
 }
+
+/*
+ * The page is drawn edge to edge on Android - MainActivity asks for that - so
+ * the status bar and the gesture bar sit on top of it rather than beside it.
+ * Without this the header is under the clock and the bottom row is under the
+ * home indicator. On a desktop every inset is zero and the padding is the 22px
+ * the design asks for, so there is one rule rather than two.
+ */
+.app-shell {
+  display: flex;
+  height: 100%;
+  gap: 22px;
+  padding: calc(22px + env(safe-area-inset-top)) calc(22px + env(safe-area-inset-right))
+    calc(22px + env(safe-area-inset-bottom)) calc(22px + env(safe-area-inset-left));
+}
