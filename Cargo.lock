@@ -2418,6 +2418,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "kitbox-android"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "image",
+ "lopdf",
+ "mt-core",
+ "mt-store",
+ "rayon",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-notification",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "kitbox-desktop"
 version = "0.1.0"
 dependencies = [

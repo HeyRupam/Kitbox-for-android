@@ -1,0 +1,56 @@
+[package]
+name = "kitbox-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Kitbox for Android"
+
+[lib]
+# `cdylib` is the one that matters here: Android loads the Rust side as a
+# shared library out of the APK. The Windows shell already declared all three,
+# so the engine was mobile-shaped before anyone asked it to be.
+name = "kitbox_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+image.workspace = true
+mt-core.workspace = true
+mt-store.workspace = true
+base64 = "0.22"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+tempfile = "3"
+tauri-plugin-dialog = "2.7.3"
+tauri-plugin-notification = "2.4.0"
+# The shell caps the global pool before anything touches it. A phone has as
+# many cores as a laptop and a fraction of the memory, and the solver runs its
+# probes in parallel: four concurrent full-page encodes is an OOM kill, not a
+# slow build. mt-core is not changed for this; the cap belongs to the platform.
+rayon.workspace = true
+
+# Deliberately absent, and each for a reason:
+#   tauri-plugin-single-instance  - a desktop idea; Android has launch modes
+#   tauri-plugin-global-shortcut  - Android has no global hotkeys
+#   notify                        - no background filesystem watching under
+#                                   scoped storage without a foreground service
+#   clipboard-win, webview2-com, windows, winreg - Windows, obviously
+#   tauri-plugin-opener           - "reveal in folder" has no meaning here; the
+#                                   share sheet replaces it
+
+[features]
+# Same reasoning as the Windows shell: on by default so an ordinary build
+# produces an app that works on its own, and `tauri android dev` turns it off
+# so the dev server and hot reload work.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dev-dependencies]
+lopdf = "0.47"
+mt-core = { workspace = true, features = ["testkit"] }
+tempfile = "3.27.0"

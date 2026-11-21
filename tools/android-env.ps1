@@ -18,7 +18,10 @@
 # command still runs, so the build proceeds with none of these set and the
 # error you get is from cc-rs, three screens away from the cause. Keep it plain.
 
-$ErrorActionPreference = "Stop"
+# No $ErrorActionPreference here on purpose. This script is dot-sourced, so
+# setting it would leave it set in the caller's shell, and then the first line
+# cargo writes to stderr becomes a terminating error and the build dies on its
+# own progress output. The throws below are terminating regardless.
 
 # The lowest Android this app supports. Must match minSdk in build.gradle.kts:
 # the NDK ships one clang wrapper per API level, and linking against a newer
