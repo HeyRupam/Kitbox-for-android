@@ -1,0 +1,77 @@
+# Build the Android app, install it, without needing Developer Mode.
+#
+#   .\tools\android-build.ps1                    x86_64 debug, for the emulator
+#   .\tools\android-build.ps1 -Abi arm64         a real phone
+#   .\tools\android-build.ps1 -Release -Install
+#
+# Why this exists rather than `tauri android build`:
+#
+# 1. After cargo produces libkitbox_lib.so, the Tauri CLI SYMLINKS it into
+#    gen/android/app/src/main/jniLibs/<abi>/. On Windows, creating a symlink
+#    needs either an elevated process or Developer Mode, so the build stops
+#    with "Creation symbolic link is not allowed for this system". Copying the
+#    file does the same job and asks nothing of the machine. This is specific
+#    to Tauri: ordinary Android projects have no Rust to place, and Gradle
+#    copies rather than links.
+#
+# 2. Gradle's own rustBuild<Abi><Config> tasks shell out to
+#    "C:\Program Files\nodejs\node.bat", which does not exist - node ships
+#    node.exe. Those tasks are excluded here and cargo is run directly
+#    instead, which is what they were going to do anyway.
+#
+# Both are Tauri bugs on Windows rather than anything wrong with this project.
+# If they are fixed upstream, this script becomes a thin convenience and can
+# go away.
+
+param(
+    [ValidateSet("x86_64", "arm64", "arm", "x86")]
+    [string]$Abi = "x86_64",
+    [switch]$Release,
+    [switch]$Install
+)
+
+$root = Split-Path $PSScriptRoot -Parent
+. "$PSScriptRoot\android-env.ps1"
+
+# Gradle, cargo and the jniLibs folder each name the ABIs differently.
+$triple = @{ "x86_64" = "x86_64-linux-android"; "arm64" = "aarch64-linux-android";
+             "arm" = "armv7-linux-androideabi"; "x86" = "i686-linux-android" }[$Abi]
+$jniDir  = @{ "x86_64" = "x86_64"; "arm64" = "arm64-v8a"; "arm" = "armeabi-v7a"; "x86" = "x86" }[$Abi]
+$gradleAbi = @{ "x86_64" = "X86_64"; "arm64" = "Arm64"; "arm" = "Arm"; "x86" = "X86" }[$Abi]
+
+$profile = if ($Release) { "release" } else { "debug" }
+$config  = if ($Release) { "Release" } else { "Debug" }
+
+Write-Host "`n== 1/4  cargo ($triple, $profile) =="
+$cargoArgs = @("build", "-p", "kitbox-android", "--target", $triple)
+if ($Release) { $cargoArgs += "--release" }
+& cargo @cargoArgs
+if ($LASTEXITCODE -ne 0) { throw "cargo failed" }
+
+Write-Host "`n== 2/4  copying the library into jniLibs (not symlinking) =="
+$so = Join-Path $root "target\$triple\$profile\libkitbox_lib.so"
+$dest = Join-Path $root "apps\android\src-tauri\gen\android\app\src\main\jniLibs\$jniDir"
+New-Item -ItemType Directory -Force $dest | Out-Null
+Copy-Item $so $dest -Force
+$mb = [math]::Round((Get-Item $so).Length / 1MB, 1)
+Write-Host "    $mb MB -> $dest"
+
+Write-Host "`n== 3/4  gradle =="
+$env:JAVA_HOME = if ($env:JAVA_HOME) { $env:JAVA_HOME } else { "C:\Program Files\Android\Android Studio\jbr" }
+Push-Location (Join-Path $root "apps\android\src-tauri\gen\android")
+try {
+    & .\gradlew.bat "assemble$gradleAbi$config" --no-daemon "-xrustBuild$gradleAbi$config"
+    if ($LASTEXITCODE -ne 0) { throw "gradle failed" }
+} finally { Pop-Location }
+
+$apk = Join-Path $root "apps\android\src-tauri\gen\android\app\build\outputs\apk\$Abi\$($profile)\app-$Abi-$profile.apk"
+Write-Host "`n== 4/4  $apk"
+if (Test-Path $apk) { Write-Host "    $([math]::Round((Get-Item $apk).Length / 1MB, 1)) MB" }
+
+if ($Install) {
+    $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
+    & $adb install -r $apk
+    & $adb shell am force-stop com.kitbox.android
+    & $adb shell am start -n com.kitbox.android/.MainActivity
+    Write-Host "`nLogs:  adb logcat -s RustStdoutStderr"
+}

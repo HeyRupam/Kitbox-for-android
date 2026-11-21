@@ -10,6 +10,13 @@
     "beforeBuildCommand": "npm --prefix ../../ui run build"
   },
   "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Kitbox",
+        "dragDropEnabled": true
+      }
+    ],
     "withGlobalTauri": false,
     "security": {
       "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:"
