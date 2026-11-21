@@ -130,7 +130,7 @@ export function Meme({
         </button>
       </header>
 
-      <div className="row grow" style={{ gap: 22, alignItems: "stretch", minHeight: 0 }}>
+      <div className="workspace">
         <section
           className="raised col grow"
           style={{ borderRadius: "var(--r-panel)", padding: 20, gap: 14, minWidth: 0 }}
@@ -180,8 +180,8 @@ export function Meme({
         </section>
 
         <aside
-          className="raised col scroll"
-          style={{ flex: "0 0 300px", borderRadius: "var(--r-panel)", padding: 22, gap: 16 }}
+          className="raised col scroll panel"
+          style={{ borderRadius: "var(--r-panel)", padding: 22, gap: 16 }}
         >
           <div className="col" style={{ gap: 8 }}>
             <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-muted)" }}>

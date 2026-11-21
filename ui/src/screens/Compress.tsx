@@ -168,7 +168,7 @@ export function Compress({
         </div>
       </header>
 
-      <div className="row grow" style={{ gap: 22, alignItems: "stretch", minHeight: 0 }}>
+      <div className="workspace">
         <section className="col grow scroll" aria-label="Preview" style={{ gap: 20, minWidth: 0 }}>
           <div
             className="raised col"
@@ -220,7 +220,7 @@ export function Compress({
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(min(230px, 100%), 1fr))",
                   gap: 18,
                 }}
               >
@@ -292,10 +292,9 @@ export function Compress({
         </section>
 
         <aside
-          className="raised col scroll"
+          className="raised col scroll panel"
           aria-label="Compression settings"
           style={{
-            flex: "0 0 320px",
             borderRadius: "var(--r-panel)",
             padding: 22,
             gap: 22,

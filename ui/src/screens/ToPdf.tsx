@@ -96,7 +96,7 @@ export function ToPdf({
         </button>
       </header>
 
-      <div className="row grow" style={{ gap: 22, alignItems: "stretch", minHeight: 0 }}>
+      <div className="workspace">
         <section
           className="raised col grow scroll"
           style={{ borderRadius: "var(--r-panel)", padding: 20, gap: 14, minWidth: 0 }}
@@ -120,7 +120,7 @@ export function ToPdf({
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(min(140px, 100%), 1fr))",
                   gap: 14,
                 }}
               >
@@ -166,8 +166,8 @@ export function ToPdf({
         </section>
 
         <aside
-          className="raised col scroll"
-          style={{ flex: "0 0 300px", borderRadius: "var(--r-panel)", padding: 22, gap: 20 }}
+          className="raised col scroll panel"
+          style={{ borderRadius: "var(--r-panel)", padding: 22, gap: 20 }}
         >
           <Choice
             label="Page size"

@@ -128,7 +128,7 @@ export function Forms({
         </button>
       </header>
 
-      <div className="row grow" style={{ gap: 22, alignItems: "stretch", minHeight: 0 }}>
+      <div className="workspace">
         <section
           className="raised col grow scroll"
           style={{ borderRadius: "var(--r-panel)", padding: 24, gap: 18, minWidth: 0 }}
@@ -167,8 +167,8 @@ export function Forms({
         </section>
 
         <aside
-          className="raised col scroll"
-          style={{ flex: "0 0 300px", borderRadius: "var(--r-panel)", padding: 22, gap: 18 }}
+          className="raised col scroll panel"
+          style={{ borderRadius: "var(--r-panel)", padding: 22, gap: 18 }}
         >
           {missing.length > 0 && (
             <div className="pressed col" style={{ borderRadius: 16, padding: 14, gap: 6 }}>

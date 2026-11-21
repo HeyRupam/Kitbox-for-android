@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Icon, ICONS } from "./components/Icon";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { BottomNav } from "./components/BottomNav";
 import { Home } from "./screens/Home";
 import { Compress } from "./screens/Compress";
 import { Pages } from "./screens/Pages";
@@ -35,6 +36,7 @@ import { Presets } from "./screens/Presets";
 import { categoriesFor, findTool, TOOLS, type Surface } from "./lib/tools";
 import type { BatchOutcome, Preset, ShellRun } from "./lib/types";
 import { filesFromShell, isDesktop, onShellRun, takeShellRun } from "./lib/bridge";
+import { usePhone } from "./lib/usePhone";
 
 export type Screen =
   | { name: "home" }
@@ -92,6 +94,7 @@ const SECURITY_TOOLS: Record<string, SecurityMode> = {
 const BUILT: string[] = TOOLS.filter((t) => t.status === "ready").map((t) => t.id);
 
 export function App() {
+  const phone = usePhone();
   const [screen, setScreen] = useState<Screen>({ name: "home" });
 
   /** Open a screen, and give the back gesture something to unwind. */
@@ -182,7 +185,14 @@ export function App() {
   const tool = screen.name === "tool" ? findTool(screen.toolId) : undefined;
 
   return (
-    <div className="app-shell">
+    <div className={phone ? "app-shell app-shell-phone" : "app-shell"}>
+      {/*
+        The rail is 244px of a 390px screen, so on a phone it is not
+        narrowed but replaced: its switch and categories move into Home,
+        where there is width for them, and its destinations become the
+        floating bar below. Above 840px nothing about the desktop changes.
+      */}
+      {!phone && (
       <Rail
         screen={screen}
         surface={surface}
@@ -201,6 +211,7 @@ export function App() {
         onScreen={openScreen}
         onAccent={setAccent}
       />
+      )}
 
       <main className="grow col" style={{ minWidth: 0 }}>
         {/*
@@ -217,9 +228,16 @@ export function App() {
           <Home
             surface={surface}
             category={category}
+            phone={phone}
             onOpenTool={openTool}
             onFiles={acceptFiles}
             onOpenGallery={() => openScreen({ name: "gallery" })}
+            onSurface={(s) => {
+              setSurface(s);
+              setCategory("all");
+            }}
+            onCategory={setCategory}
+            onOpenSettings={() => openScreen({ name: "settings" })}
           />
         )}
 
@@ -371,6 +389,8 @@ export function App() {
         )}
         </ErrorBoundary>
       </main>
+
+      {phone && <BottomNav screen={screen} onScreen={openScreen} />}
     </div>
   );
 }

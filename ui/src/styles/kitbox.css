@@ -363,3 +363,169 @@ input[type="range"]::-webkit-slider-thumb {
   padding: calc(22px + env(safe-area-inset-top)) calc(22px + env(safe-area-inset-right))
     calc(22px + env(safe-area-inset-bottom)) calc(22px + env(safe-area-inset-left));
 }
+
+/*
+ * The one rule that carries every tool screen onto a phone.
+ *
+ * Each of these screens was written as a row holding a growing canvas and an
+ * aside pinned to about 300px, with both decisions inline - and an inline
+ * style is precisely what a media query cannot override. As classes, one
+ * breakpoint moves all of them: stacked on a phone, the two columns the
+ * design draws on anything wider. No screen was redesigned to get there.
+ *
+ * 840px rather than the window's 1000px minimum: a tablet in portrait has
+ * room for both columns, and the desktop app never sees a viewport this
+ * narrow anyway.
+ */
+.workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  gap: 18px;
+}
+
+.panel {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+@media (min-width: 840px) {
+  .workspace {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 22px;
+  }
+
+  .panel {
+    flex: 0 0 300px;
+    width: auto;
+  }
+}
+
+/*
+ * Hover sticks after a tap on Android: the tile stays lifted until something
+ * else is touched, which reads as a selection that will not clear. Lift only
+ * where there is a pointer that can leave.
+ */
+@media (hover: none) {
+  .tile:hover {
+    transform: none;
+    box-shadow: 8px 8px 16px var(--shadow-dark), -8px -8px 16px var(--shadow-light);
+  }
+}
+
+/*
+ * The floating bar that replaces the nav rail on a phone, as the Android
+ * board draws it: raised, not pinned flat to the edge, and clear of the
+ * gesture bar. 56px a side is comfortably past the 48px minimum, and the
+ * label under the glyph is what makes four destinations legible at this size.
+ */
+.bottom-nav {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.bottom-nav > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 56px;
+  border: 0;
+  border-radius: 18px;
+  background: none;
+  font: inherit;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+/*
+ * A row of chips instead of the rail's category list. It scrolls sideways,
+ * so the scrollbar gutter that makes sense on a desktop is wasted width on a
+ * 390px screen.
+ */
+.chip-row {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.chip-row > .pill {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 18px;
+}
+
+/*
+ * On a phone the shell stacks: content, then the bar beneath it. The rail
+ * sat beside the content, so the desktop shell stays a row.
+ */
+.app-shell-phone {
+  flex-direction: column;
+  gap: 0;
+}
+
+/*
+ * Three across on a phone, as the Android board draws it; the desktop's
+ * auto-filling grid above 840px. A class rather than a prop because the
+ * decision is entirely about width, and the component holding this grid is
+ * two levels down from anything that knows about the window.
+ */
+.tool-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (min-width: 840px) {
+  .tool-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+    gap: 20px;
+  }
+}
+
+/*
+ * Stop a narrow screen from compressing its own content.
+ *
+ * Flex items shrink by default, and on a desktop that is invisible because
+ * every screen is taller than it needs to be. At 390px wide the same screens
+ * are far taller than the window, so instead of scrolling they squeezed: the
+ * category chips came out 2px tall, legible to no one and tappable by nobody.
+ * Columns here hold their children at their natural height and let the
+ * scroller that already wraps them do its job.
+ */
+@media (max-width: 839px) {
+  .col > * {
+    flex-shrink: 0;
+  }
+
+  /*
+   * The canvas is `flex: 1` with a zero basis, which fills the spare width of
+   * a row beautifully and collapses to nothing in a column, because a column
+   * of natural-height children has no spare height to hand out. Stacked, both
+   * halves want their own height instead.
+   */
+  .workspace > * {
+    flex: 0 0 auto;
+  }
+}
+
+/*
+ * A flex item will not shrink below the intrinsic width of what it contains,
+ * and a number input insists on room for about twenty characters. Two of them
+ * side by side came to 494px inside a 412px screen, so the second ran off the
+ * edge. Nothing here wants that floor: the fields are told what width to take
+ * by their `flex`, not by their contents.
+ */
+.field,
+.field input {
+  min-width: 0;
+}

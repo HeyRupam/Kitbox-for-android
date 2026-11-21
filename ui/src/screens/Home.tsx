@@ -9,15 +9,24 @@ import type { HistoryEntry } from "../lib/types";
 export function Home({
   surface,
   category,
+  phone,
   onOpenTool,
   onFiles,
   onOpenGallery,
+  onSurface,
+  onCategory,
+  onOpenSettings,
 }: {
   surface: Surface;
   category: string;
+  /** True when the nav rail is not on screen and its controls live here. */
+  phone: boolean;
   onOpenTool: (toolId: string, files?: File[]) => void;
   onFiles: (files: File[]) => void;
   onOpenGallery: () => void;
+  onSurface: (next: Surface) => void;
+  onCategory: (next: string) => void;
+  onOpenSettings: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -41,6 +50,8 @@ export function Home({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const everyCategory = useMemo(() => categoriesFor(surface), [surface]);
+
   const categories = useMemo(() => {
     const all = categoriesFor(surface);
     return category === "all" ? all : all.filter((c) => c.id === category);
@@ -61,14 +72,31 @@ export function Home({
           justifyContent: "space-between",
         }}
       >
-        <div className="col" style={{ gap: 4 }}>
-          <h1 className="display" style={{ fontSize: 32 }}>
+        <div className="col grow" style={{ gap: 4, minWidth: 0 }}>
+          <h1 className="display" style={{ fontSize: phone ? 25 : 32 }}>
             What are we fixing today?
           </h1>
           <p style={{ fontSize: 15, color: "var(--text-subtle)" }}>
             Pick a tool, or drop files and choose after.
           </p>
         </div>
+
+        {/*
+          With the rail gone these have nowhere else to live. Settings is a
+          single icon button rather than a fifth tab: it is somewhere you go
+          once, and the bar is for the places you return to.
+        */}
+        {phone && (
+          <button
+            type="button"
+            className="raised-sm icon-btn"
+            aria-label="Settings"
+            onClick={onOpenSettings}
+            style={{ width: 48, height: 48, borderRadius: 16, flex: "0 0 auto" }}
+          >
+            <Icon path={ICONS.settings} size={20} strokeWidth={2} />
+          </button>
+        )}
 
         <label className="pressed field" style={{ flex: "0 1 380px", minHeight: 50, borderRadius: 18 }}>
           <Icon path={ICONS.search} size={18} color="var(--text-subtle)" strokeWidth={2} />
@@ -88,6 +116,48 @@ export function Home({
           </span>
         </label>
       </header>
+
+      {phone && (
+        <>
+          <div className="pressed segmented" style={{ gridTemplateColumns: "1fr 1fr" }}>
+            {(["images", "pdf"] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                className={surface === s ? "raised-sm" : undefined}
+                aria-pressed={surface === s}
+                onClick={() => onSurface(s)}
+              >
+                {s === "images" ? "Images" : "PDF"}
+              </button>
+            ))}
+          </div>
+
+          <div className="chip-row noscroll" role="tablist" aria-label="Categories">
+            {/* Raised when chosen, plain when not: the same way the rail
+                marks the selected category, so the two layouts read alike. */}
+            <button
+              type="button"
+              className={category === "all" ? "pill raised-sm" : "pill"}
+              aria-pressed={category === "all"}
+              onClick={() => onCategory("all")}
+            >
+              All tools
+            </button>
+            {everyCategory.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={category === c.id ? "pill raised-sm" : "pill"}
+                aria-pressed={category === c.id}
+                onClick={() => onCategory(c.id)}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       <section
         aria-label="Add files"
@@ -227,13 +297,7 @@ function ToolGrid({
         <h2 className="section-heading">{heading}</h2>
         <span style={{ fontSize: 12, color: "var(--text-subtle)" }}>{blurb}</span>
       </div>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))",
-          gap: 20,
-        }}
-      >
+      <div className="tool-grid">
         {tools.map((t) => (
           <button
             key={t.id}

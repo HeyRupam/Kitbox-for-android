@@ -183,7 +183,7 @@ export function Pages({
         </div>
       </header>
 
-      <div className="row grow" style={{ gap: 22, alignItems: "stretch", minHeight: 0 }}>
+      <div className="workspace">
         <section
           className="raised col grow scroll"
           aria-label="Pages"
@@ -215,7 +215,7 @@ export function Pages({
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(min(150px, 100%), 1fr))",
                   gap: 16,
                 }}
               >
@@ -259,9 +259,9 @@ export function Pages({
         </section>
 
         <aside
-          className="raised col scroll"
+          className="raised col scroll panel"
           aria-label="Page actions"
-          style={{ flex: "0 0 300px", borderRadius: "var(--r-panel)", padding: 22, gap: 20 }}
+          style={{ borderRadius: "var(--r-panel)", padding: 22, gap: 20 }}
         >
           <div className="col" style={{ gap: 10 }}>
             <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-muted)" }}>

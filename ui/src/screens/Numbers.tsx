@@ -134,7 +134,7 @@ export function Numbers({
         </button>
       </header>
 
-      <div className="row grow" style={{ gap: 22, alignItems: "stretch", minHeight: 0 }}>
+      <div className="workspace">
         <section
           className="raised col grow"
           style={{ borderRadius: "var(--r-panel)", padding: 18, gap: 12, minWidth: 0 }}
@@ -207,9 +207,9 @@ export function Numbers({
         </section>
 
         <aside
-          className="raised col scroll"
+          className="raised col scroll panel"
           aria-label="Page number settings"
-          style={{ flex: "0 0 320px", borderRadius: "var(--r-panel)", padding: 22, gap: 20 }}
+          style={{ borderRadius: "var(--r-panel)", padding: 22, gap: 20 }}
         >
           <div className="col" style={{ gap: 10 }}>
             <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-muted)" }}>Format</span>

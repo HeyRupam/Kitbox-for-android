@@ -139,7 +139,7 @@ export function Presets({ onBack, onUse }: { onBack: () => void; onUse: (p: Pres
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+                    gridTemplateColumns: "repeat(auto-fill, minmax(min(280px, 100%), 1fr))",
                     gap: 18,
                   }}
                 >
@@ -365,8 +365,8 @@ function Detail({
       </section>
 
       <aside
-        className="raised col"
-        style={{ flex: "0 0 280px", borderRadius: "var(--r-panel)", padding: 22, gap: 12 }}
+        className="raised col panel"
+        style={{ borderRadius: "var(--r-panel)", padding: 22, gap: 12 }}
       >
         {fixed?.preview && (
           <img
