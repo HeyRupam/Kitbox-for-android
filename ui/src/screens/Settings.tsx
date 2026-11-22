@@ -177,17 +177,25 @@ export function Settings({ onBack }: { onBack: () => void }) {
       >
         <span style={{ fontSize: 15, fontWeight: 600 }}>Where finished files go</span>
         <span style={{ fontSize: 12.5, lineHeight: 1.6 }}>
-          Inside Kitbox, where only Kitbox can read them. Nothing is asked of
-          your photos or your storage, and nothing leaves until you send it:
-          every result has a <span style={{ fontWeight: 600 }}>Share</span>{" "}
-          button, which hands that one file to the app you pick.
+          Into your own storage, so a result turns up in Gallery and in Files
+          by itself. Pictures are filed under{" "}
+          <span style={{ fontWeight: 600 }}>Pictures / Kitbox</span> and
+          documents under <span style={{ fontWeight: 600 }}>Download / Kitbox</span>.
+          No permission is asked for and none is needed: an app may always hand
+          over a file it made itself.
         </span>
-        <span className="pressed truncate" style={{ borderRadius: 12, padding: "10px 14px", fontSize: 12.5 }}>
-          {folder || "…"}
+        <span style={{ fontSize: 12.5, lineHeight: 1.6 }}>
+          Every result also has a <span style={{ fontWeight: 600 }}>Share</span>{" "}
+          button, for sending that one file straight to the app it was meant
+          for without going looking for it first.
         </span>
         <span style={{ fontSize: 11.5, color: "var(--text-subtle)", lineHeight: 1.6 }}>
           Nothing is ever overwritten: a second run of the same file becomes
           <span style={{ fontWeight: 600 }}> photo-kitbox-2.jpg</span>.
+        </span>
+        <span style={{ fontSize: 11.5, color: "var(--text-subtle)", lineHeight: 1.6 }}>
+          Kitbox keeps its own copy as well, which is what History and Share
+          read: <span className="truncate">{folder || "…"}</span>
         </span>
       </section>
     </div>

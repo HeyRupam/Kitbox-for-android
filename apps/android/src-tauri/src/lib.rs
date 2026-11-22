@@ -357,12 +357,7 @@ async fn compress_file(
         Outcome::Padded(solved) => (solved, "padded"),
     };
 
-    let out_path = unique_path(&state.output_dir, &request.name, output_kind.extension())
-        .map_err(|e| e.to_string())?;
-    if let Some(parent) = out_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&out_path, &solved.bytes).map_err(|e| e.to_string())?;
+    let out_path = write_output(&state, &request.name, output_kind.extension(), &solved.bytes)?;
 
     let hash = remember(
         &state,
@@ -2807,14 +2802,59 @@ async fn share_output(path: String) -> Result<(), String> {
     share_file(&path)
 }
 
+/// Find one of our own Kotlin classes from a thread Rust attached.
+///
+/// Such a thread gets the *system* class loader, which knows nothing that
+/// came out of the APK, so `FindClass` on a class of ours simply fails there.
+/// The application's own loader knows them all, and the application context
+/// is where to ask for it.
+#[cfg(target_os = "android")]
+fn kotlin_class<'a>(
+    env: &mut jni::JNIEnv<'a>,
+    context: &jni::objects::JObject<'a>,
+    name: &str,
+) -> Result<jni::objects::JClass<'a>, String> {
+    use jni::objects::{JClass, JValue};
+
+    let found = (|| -> Result<JClass<'a>, jni::errors::Error> {
+        let loader =
+            env.call_method(context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+        let wanted = env.new_string(name)?;
+        let class = env
+            .call_method(
+                &loader,
+                "loadClass",
+                "(Ljava/lang/String;)Ljava/lang/Class;",
+                &[JValue::Object(&wanted)],
+            )?
+            .l()?;
+        Ok(JClass::from(class))
+    })();
+    found.map_err(|e| format!("{name} could not be found: {e}"))
+}
+
+/// Whether a call left an exception pending, clearing it if so.
+///
+/// It has to be cleared, or the next JNI call on this thread fails carrying
+/// this one - which reads in the log as the wrong thing having gone wrong.
+#[cfg(target_os = "android")]
+fn threw(env: &mut jni::JNIEnv<'_>) -> bool {
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+        return true;
+    }
+    false
+}
+
 /// Call `Sharing.shareFile` with the application context.
 ///
-/// Deliberately the only JNI in the shell. Everything that needs to know how
-/// Android thinks - providers, grants, chooser flags - is in `Sharing.kt`, so
-/// this end is one static call and the error handling around it.
+/// Everything that needs to know how Android thinks - providers, grants,
+/// chooser flags - is in `Sharing.kt`, so this end is one static call and the
+/// error handling around it.
 #[cfg(target_os = "android")]
 fn share_file(path: &str) -> Result<(), String> {
-    use jni::objects::{JClass, JObject, JValue};
+    use jni::objects::{JObject, JValue};
 
     let ctx = ndk_context::android_context();
     let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }
@@ -2825,25 +2865,7 @@ fn share_file(path: &str) -> Result<(), String> {
     // behind on the way up, and it is enough, because the chooser is started
     // in a task of its own anyway.
     let context = unsafe { JObject::from_raw(ctx.context().cast()) };
-
-    // A thread attached from Rust gets the system class loader, which cannot
-    // see anything out of the APK - `FindClass` on a Kotlin class of ours
-    // fails there. The application's own loader can, so ask it.
-    let class = (|| -> Result<JClass, jni::errors::Error> {
-        let loader =
-            env.call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
-        let wanted = env.new_string("com.kitbox.android.Sharing")?;
-        let class = env
-            .call_method(
-                &loader,
-                "loadClass",
-                "(Ljava/lang/String;)Ljava/lang/Class;",
-                &[JValue::Object(&wanted)],
-            )?
-            .l()?;
-        Ok(JClass::from(class))
-    })()
-    .map_err(|e| format!("Sharing could not be found: {e}"))?;
+    let class = kotlin_class(&mut env, &context, "com.kitbox.android.Sharing")?;
 
     let jpath = env.new_string(path).map_err(|e| e.to_string())?;
     let called = env.call_static_method(
@@ -2853,22 +2875,59 @@ fn share_file(path: &str) -> Result<(), String> {
         &[JValue::Object(&context), JValue::Object(&jpath)],
     );
 
-    // A pending Java exception has to be cleared, or the next JNI call on
-    // this thread fails carrying this one - which reads in the log as the
-    // wrong thing having gone wrong.
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_describe();
-        let _ = env.exception_clear();
+    if threw(&mut env) {
         return Err("the share sheet could not be opened".into());
     }
     called.map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// There is no share sheet off Android, and the host build exists only for
-/// the engine tests. Said rather than silently doing nothing.
+/// Call `Publishing.publish`, and say what name MediaStore settled on.
+///
+/// `None` rather than an error when the file was not published: the Kotlin
+/// side has already said why in the log, and there is nothing the caller can
+/// do about it except carry on, which it would anyway.
+#[cfg(target_os = "android")]
+fn publish_file(path: &Path) -> Result<Option<String>, String> {
+    use jni::objects::{JObject, JString, JValue};
+
+    let ctx = ndk_context::android_context();
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }
+        .map_err(|e| format!("no Java VM: {e}"))?;
+    let mut env = vm.attach_current_thread().map_err(|e| format!("no JNI thread: {e}"))?;
+
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    let class = kotlin_class(&mut env, &context, "com.kitbox.android.Publishing")?;
+
+    let jpath = env.new_string(path.to_string_lossy().as_ref()).map_err(|e| e.to_string())?;
+    let called = env.call_static_method(
+        &class,
+        "publish",
+        "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+        &[JValue::Object(&context), JValue::Object(&jpath)],
+    );
+
+    if threw(&mut env) {
+        return Err("MediaStore refused the file".into());
+    }
+
+    let settled = called.and_then(|v| v.l()).map_err(|e| e.to_string())?;
+    if settled.is_null() {
+        return Ok(None);
+    }
+    let name: String = env.get_string(&JString::from(settled)).map_err(|e| e.to_string())?.into();
+    Ok(Some(name))
+}
+
+/// Neither exists off Android, and the host build is only here for the engine
+/// tests. Said rather than silently doing nothing.
 #[cfg(not(target_os = "android"))]
 fn share_file(_path: &str) -> Result<(), String> {
     Err("the share sheet is Android's".into())
+}
+
+#[cfg(not(target_os = "android"))]
+fn publish_file(_path: &Path) -> Result<Option<String>, String> {
+    Ok(None)
 }
 
 /// Keep an entry whatever else is tidied away.
@@ -3616,8 +3675,19 @@ async fn unlock_pdf(
     })
 }
 
-/// Write a result into Pictures / Kitbox under a name that won't clobber
-/// anything already there.
+/// Write a result, and hand a copy to the rest of the phone.
+///
+/// The file itself goes to the app's own directory, which is what everything
+/// else here holds on to: history records it, the share sheet reads it, and a
+/// tidy-up measures it. Nothing outside Kitbox can open that directory,
+/// though, so a second copy is published to MediaStore - Pictures/Kitbox for
+/// images, Download/Kitbox for documents - and that is the one that turns up
+/// in Gallery and in Files without anyone being asked for a permission.
+///
+/// Two copies of a finished file is one more than ideal and is the honest
+/// cost of leaving every path-shaped thing in this shell working. Sweeping
+/// the internal directory once a file is published is the obvious next move
+/// and is a change to how Android storage is modelled, not a line here.
 fn write_output(
     state: &State<'_, AppState>,
     name: &str,
@@ -3629,6 +3699,18 @@ fn write_output(
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+
+    // Reported and dropped. The conversion succeeded, the result is in
+    // history and can still be shared, and failing the work the person asked
+    // for because a copy could not be filed would be the wrong trade.
+    match publish_file(&path) {
+        // Not "in your gallery": a PDF goes to Download, where Gallery will
+        // never show it. The Kotlin side's own line names the folder.
+        Ok(Some(settled)) => println!("kitbox: {settled} is where other apps can see it"),
+        Ok(None) => {}
+        Err(e) => eprintln!("kitbox: {} could not be published: {e}", file_name(&path)),
+    }
+
     Ok(path)
 }
 
@@ -4618,6 +4700,48 @@ mod tests {
     }
 
     /// Every tool that writes a file should also record it. This walks the
+    /// Everything a tool produces leaves by one door.
+    ///
+    /// `write_output` writes the file *and* hands a copy to MediaStore, so a
+    /// tool that picks its own name in the output directory gets the file and
+    /// silently skips the publishing. That is not hypothetical: compress -
+    /// the most used tool in the app - did exactly this, and its results were
+    /// the ones that never appeared in anyone's gallery.
+    ///
+    /// Reading the source rather than calling anything, because what is being
+    /// checked is how the code is shaped, which no amount of running it would
+    /// show.
+    #[test]
+    fn no_tool_names_its_own_output_file() {
+        let source =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"))
+                .expect("own source");
+        // Everything above the tests. This one quotes the attribute it splits
+        // on, so reading itself it would find a command whose name is a
+        // fragment of its own code.
+        let source = source.split("#[cfg(test)]").next().expect("the source has a start");
+
+        for block in source.split("#[tauri::command]").skip(1) {
+            let name = block
+                .split("fn ")
+                .nth(1)
+                .and_then(|rest| rest.split('(').next())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            // Only the function itself. Splitting leaves the last block
+            // running to the end of the file, which hands it every helper
+            // below it - including unique_path's own definition, and this
+            // test, both of which would read as violations.
+            let body = block.split("\n}\n").next().unwrap_or(block);
+            assert!(
+                !body.contains("unique_path("),
+                "'{name}' picks its own name in the output directory; call write_output instead, \
+                 or whatever it writes will never reach the gallery"
+            );
+        }
+    }
+
     /// source looking for `write_output` calls that aren't accompanied by a
     /// `remember`, which is the way this regresses: a new tool gets added, the
     /// output lands on disk, and the gallery never hears about it.
