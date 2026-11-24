@@ -640,6 +640,15 @@ function RailLink({
   );
 }
 
+/**
+ * The screen behind a tile marked "soon".
+ *
+ * `BUILT` is every tool whose status is "ready", so this is reached by exactly
+ * the ones that are not - today the two HTML tools and nothing else, which is
+ * why it can name their reason. Mark a third tool "soon" and this paragraph
+ * becomes a lie about it; give the reason per tool at that point rather than
+ * leaving it to be discovered.
+ */
 function NotBuiltYet({ name, onBack }: { name: string; onBack: () => void }) {
   return (
     <div className="raised col" style={{ borderRadius: "var(--r-panel)", padding: 40, gap: 16 }}>
@@ -647,9 +656,10 @@ function NotBuiltYet({ name, onBack }: { name: string; onBack: () => void }) {
         {name}
       </h1>
       <p style={{ color: "var(--text-subtle)", maxWidth: 520, lineHeight: 1.6 }}>
-        This tool isn't built yet. Compress image is the one that works today — it's the
-        slice that proves the solver, the job queue and the history store end to end. The
-        rest follow it.
+        This one needs a browser engine to lay out the page before anything can be saved
+        from it. Android has that in its print framework, and wiring it up is the piece of
+        this app with a real native-code cost, so it is not done yet. Every other tool here
+        works.
       </p>
       <button type="button" className="raised-sm btn" style={{ alignSelf: "flex-start" }} onClick={onBack}>
         Back to all tools
