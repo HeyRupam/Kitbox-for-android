@@ -72,11 +72,34 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "gradle failed" }
 } finally { Pop-Location }
 
-$apk = Join-Path $root "apps\android\src-tauri\gen\android\app\build\outputs\apk\$Abi\$($profile)\app-$Abi-$profile.apk"
+# A release build with no signing key configured is written as
+# `app-<abi>-release-unsigned.apk`, not `app-<abi>-release.apk`, so looking
+# only for the latter reports a path that does not exist and then hands it to
+# adb, which fails saying the file is missing rather than saying it is unsigned.
+$outDir = Join-Path $root "apps\android\src-tauri\gen\android\app\build\outputs\apk\$Abi\$profile"
+$apk = Join-Path $outDir "app-$Abi-$profile.apk"
+$unsigned = $false
+if (-not (Test-Path $apk)) {
+    $alt = Join-Path $outDir "app-$Abi-$profile-unsigned.apk"
+    if (Test-Path $alt) { $apk = $alt; $unsigned = $true }
+}
 Write-Host "`n== 5/5  $apk"
 if (Test-Path $apk) { Write-Host "    $([math]::Round((Get-Item $apk).Length / 1MB, 1)) MB" }
 
-if ($Install) {
+if ($Install -and $unsigned) {
+    # Android installs nothing without a signature, so stop here and say so
+    # rather than letting adb report it as a parsing failure.
+    Write-Host ""
+    Write-Host "    Not installed: this APK is unsigned." -ForegroundColor Yellow
+    Write-Host "    Put a keystore.properties beside gradlew to sign releases;"
+    Write-Host "    the README says how. To try this one on a device now:"
+    Write-Host ""
+    Write-Host "      zipalign -p -f 4 <apk> aligned.apk"
+    Write-Host "      apksigner sign --ks `$env:USERPROFILE\.android\debug.keystore ``"
+    Write-Host "               --ks-pass pass:android --ks-key-alias androiddebugkey ``"
+    Write-Host "               --key-pass pass:android --out signed.apk aligned.apk"
+    Write-Host ""
+} elseif ($Install) {
     $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
     & $adb install -r $apk
     & $adb shell am force-stop com.kitbox.android
