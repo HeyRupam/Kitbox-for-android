@@ -39,6 +39,14 @@ pub const FONT_CANDIDATES: &[&str] = &[
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
     "/Library/Fonts/Arial.ttf",
     "/System/Library/Fonts/Helvetica.ttc",
+    // Android. The static face first: on a current device the other two names
+    // are symlinks onto one 2.4 MB variable font, and this is the same
+    // typeface in 305 KB. Older releases have only the plain names, so they
+    // follow it rather than replace it.
+    "/system/fonts/RobotoStatic-Regular.ttf",
+    "/system/fonts/Roboto-Regular.ttf",
+    "/system/fonts/NotoSans-Regular.ttf",
+    "/system/fonts/DroidSans.ttf",
 ];
 
 /// Size the text is rasterised at before being scaled to fit. Large enough

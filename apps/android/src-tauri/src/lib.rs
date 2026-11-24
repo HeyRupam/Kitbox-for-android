@@ -2215,15 +2215,31 @@ async fn pdf_to_archive(
 
 /// The heaviest face on this machine, for captions.
 ///
-/// Impact is what this look is made of and is on every Windows install; the
-/// bold fallbacks keep it working where it isn't. As everywhere else, the
-/// bytes are read here and handed to `mt-core`, which opens no files.
+/// Impact is what this look is made of, and no Android device has it. Nor,
+/// on a current one, is there any true heavy sans at a name worth relying on:
+/// `DroidSans-Bold.ttf` is still there, but it is a symlink onto the same
+/// variable font as `Roboto-Regular.ttf`, so asking for it by name gets a
+/// regular weight wearing a bold filename. The heavy names below are kept
+/// because some makers' builds do ship them; the regular ones underneath are
+/// what will actually be read on most phones.
+///
+/// Captions will therefore be lighter here than on Windows. They still read
+/// as captions: the look is mostly the thick black outline `meme.rs` spreads
+/// around the letters, which works at any weight, rather than the weight
+/// itself. Saying so in a comment rather than quietly shipping a difference
+/// nobody mentioned.
 fn caption_font() -> Result<Vec<u8>, String> {
     const CANDIDATES: &[&str] = &[
         r"C:\Windows\Fonts\impact.ttf",
         r"C:\Windows\Fonts\arialbd.ttf",
         r"C:\Windows\Fonts\seguibl.ttf",
         r"C:\Windows\Fonts\arial.ttf",
+        "/system/fonts/Roboto-Black.ttf",
+        "/system/fonts/RobotoCondensed-Bold.ttf",
+        "/system/fonts/Roboto-Bold.ttf",
+        "/system/fonts/RobotoStatic-Regular.ttf",
+        "/system/fonts/Roboto-Regular.ttf",
+        "/system/fonts/NotoSans-Regular.ttf",
     ];
     CANDIDATES
         .iter()
