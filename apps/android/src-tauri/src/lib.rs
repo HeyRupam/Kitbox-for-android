@@ -1771,28 +1771,145 @@ async fn fetch_models(state: State<'_, AppState>, set: String) -> Result<ModelSt
         if path.exists() {
             continue;
         }
-        let mut response =
-            ureq::get(*url).call().map_err(|e| format!("could not reach {url}: {e}"))?;
-        let mut body = Vec::new();
-        std::io::Read::read_to_end(&mut response.body_mut().as_reader(), &mut body)
-            .map_err(|e| format!("the download from {url} broke off: {e}"))?;
-
-        // A truncated model fails later in a confusing way, so check the size
-        // the server was supposed to send before keeping it.
-        if body.len() as u64 != *expected {
-            return Err(format!(
-                "{name} came back as {} bytes instead of {expected} — the download looks                  incomplete, so nothing was saved",
-                body.len()
-            ));
-        }
-        // Written beside the target and renamed, so an interrupted download
-        // never leaves a half file that looks finished.
-        let partial = path.with_extension("part");
-        std::fs::write(&partial, &body).map_err(|e| format!("could not write {name}: {e}"))?;
-        std::fs::rename(&partial, &path).map_err(|e| format!("could not save {name}: {e}"))?;
+        fetch_one(name, url, *expected, &path)?;
     }
 
     models_ready(state, set).await
+}
+
+/// How many times to pick a broken download back up before giving in.
+///
+/// A phone loses its connection in a lift, in a tunnel, and whenever the wifi
+/// hands over to the mobile network. Seventy megabytes is long enough for all
+/// three to happen, and starting again from nothing each time is how a
+/// download never finishes at all.
+const ATTEMPTS: u32 = 4;
+
+/// Fetch one model file, resuming a part-finished one.
+///
+/// Streamed to disk rather than collected in memory first: the upscaling
+/// model is 70 MB, and holding that as a `Vec` beside everything else the app
+/// has open is the kind of thing Android kills a process for. Streaming also
+/// makes the resume honest, because what is on disk is exactly what arrived.
+fn fetch_one(name: &str, url: &str, expected: u64, path: &Path) -> Result<(), String> {
+    use std::io::Seek;
+
+    // Beside the target rather than at it, so an interrupted download never
+    // leaves a half file that looks finished.
+    let partial = path.with_extension("part");
+
+    for attempt in 1..=ATTEMPTS {
+        let have = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
+        if have > expected {
+            // Longer than the whole file: whatever is there is not a prefix of
+            // it, so keeping it would corrupt the result.
+            let _ = std::fs::remove_file(&partial);
+            continue;
+        }
+        if have == expected {
+            break;
+        }
+
+        let mut request = ureq::get(url);
+        if have > 0 {
+            request = request.header("Range", format!("bytes={have}-"));
+        }
+
+        let outcome = (|| -> Result<u64, String> {
+            let mut response = request.call().map_err(|e| format!("could not reach {url}: {e}"))?;
+            let resuming = response.status().as_u16() == 206;
+
+            // A server that ignores the range answers 200 with the whole file,
+            // and appending that to what we already have would double it.
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .append(have > 0 && resuming)
+                .truncate(!(have > 0 && resuming))
+                .open(&partial)
+                .map_err(|e| format!("could not write {name}: {e}"))?;
+            if have > 0 && resuming {
+                file.seek(std::io::SeekFrom::End(0)).map_err(|e| e.to_string())?;
+            }
+
+            std::io::copy(&mut response.body_mut().as_reader(), &mut file)
+                .map_err(|e| format!("the download of {name} broke off: {e}"))
+        })();
+
+        let problem = match outcome {
+            Ok(_) => {
+                let now = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
+                if now == expected {
+                    break;
+                }
+                format!("{name} stopped at {now} of {expected} bytes")
+            }
+            Err(e) => e,
+        };
+
+        if attempt == ATTEMPTS {
+            return Err(format!(
+                "{problem}. What arrived is kept, so trying again carries on from there rather \
+                 than starting over"
+            ));
+        }
+    }
+
+    // The size the catalogue says it should be. A truncated model fails later
+    // in a confusing way, so it is caught here instead.
+    let got = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
+    if got != expected {
+        return Err(format!("{name} came back as {got} bytes instead of {expected}"));
+    }
+    std::fs::rename(&partial, path).map_err(|e| format!("could not save {name}: {e}"))?;
+    Ok(())
+}
+
+/// What the connection would cost to use.
+///
+/// Seventy megabytes is nothing over wifi and a real amount of somebody's
+/// allowance over mobile data, so the screen that offers the download says
+/// which one this is before the button is pressed rather than after.
+#[tauri::command]
+async fn network_cost() -> Result<String, String> {
+    Ok(network_kind())
+}
+
+#[cfg(target_os = "android")]
+fn network_kind() -> String {
+    use jni::objects::{JObject, JValue};
+
+    let answer = (|| -> Result<String, String> {
+        let ctx = ndk_context::android_context();
+        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }
+            .map_err(|e| format!("no Java VM: {e}"))?;
+        let mut env = vm.attach_current_thread().map_err(|e| format!("no JNI thread: {e}"))?;
+        let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+        let class = kotlin_class(&mut env, &context, "com.kitbox.android.Network")?;
+
+        let called = env.call_static_method(
+            &class,
+            "cost",
+            "(Landroid/content/Context;)Ljava/lang/String;",
+            &[JValue::Object(&context)],
+        );
+        if threw(&mut env) {
+            return Err("the connection could not be read".into());
+        }
+        let got = called.and_then(|v| v.l()).map_err(|e| e.to_string())?;
+        let text: String =
+            env.get_string(&jni::objects::JString::from(got)).map_err(|e| e.to_string())?.into();
+        Ok(text)
+    })();
+
+    // Unknown rather than an error: not knowing what the connection costs is
+    // a reason to say nothing about it, not to refuse the download.
+    answer.unwrap_or_else(|_| "unknown".to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+fn network_kind() -> String {
+    "unknown".to_string()
 }
 
 #[tauri::command]
@@ -5016,6 +5133,7 @@ pub fn run() {
             annotate_pdf,
             models_ready,
             fetch_models,
+            network_cost,
             ocr_pdf,
             remove_background,
             upscale_image,

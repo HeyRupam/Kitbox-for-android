@@ -7,6 +7,7 @@ import {
   isDesktop,
   isPdf,
   modelsReady,
+  networkCost,
   shareOutput,
   upscaleEstimate,
   upscaleImage,
@@ -55,6 +56,10 @@ export function Upscale({
   const [scale, setScale] = useState(2);
   const [sharpen, setSharpen] = useState(0.4);
   const [models, setModels] = useState<ModelStatus | null>(null);
+  const [cost, setCost] = useState<string>("unknown");
+  useEffect(() => {
+    networkCost().then(setCost).catch(() => undefined);
+  }, []);
   const [fetching, setFetching] = useState(false);
 
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -328,6 +333,13 @@ export function Upscale({
                     {models ? formatSize(models.bytes) : "about 70 MB"}, fetched once and kept.
                     It's much the largest download in Kitbox — Sharpen needs nothing at all.
                   </span>
+                  {cost === "metered" && (
+                    <span style={{ fontSize: 11.5, lineHeight: 1.5 }}>
+                      On a <strong>metered connection</strong> that is a real part of a month's
+                      allowance. Stopping and starting again on wifi carries on from where it got
+                      to rather than beginning again.
+                    </span>
+                  )}
                   <button
                     type="button"
                     className="raised-sm btn"

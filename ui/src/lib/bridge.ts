@@ -426,6 +426,23 @@ export async function fetchModels(set: ModelSet): Promise<ModelStatus> {
   return invoke<ModelStatus>("fetch_models", { set });
 }
 
+/**
+ * What using the connection would cost: "unmetered", "metered", "offline",
+ * or "unknown" when the platform will not say.
+ *
+ * Reported, never enforced. It is somebody's own connection and their own
+ * decision; the only thing worth fixing is that they were not told which
+ * kind it was until after seventy megabytes had gone.
+ */
+export async function networkCost(): Promise<string> {
+  if (!isDesktop()) return "unknown";
+  try {
+    return await invoke<string>("network_cost", {});
+  } catch {
+    return "unknown";
+  }
+}
+
 export async function removeBackground(
   file: File,
   options: CutoutOptions,

@@ -7,6 +7,7 @@ import {
   isDesktop,
   isPdf,
   modelsReady,
+  networkCost,
   ocrPdf,
   shareOutput,
 } from "../lib/bridge";
@@ -51,6 +52,13 @@ export function Ocr({
     modelsReady("ocr")
       .then(setModels)
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  }, []);
+
+  // Asked when the prompt appears rather than when the button is pressed, so
+  // the sentence about mobile data is on screen while the decision is made.
+  const [cost, setCost] = useState<string>("unknown");
+  useEffect(() => {
+    networkCost().then(setCost).catch(() => undefined);
   }, []);
 
   const download = async () => {
@@ -143,6 +151,18 @@ export function Ocr({
                 fetched once, kept on this machine, and never needed again — after that OCR works
                 offline like everything else.
               </p>
+              {cost === "metered" && (
+                <p style={{ fontSize: 13, lineHeight: 1.6 }}>
+                  You're on a <strong>metered connection</strong>, so this comes out of your data
+                  allowance. It will pick up where it left off if you stop it and start again on
+                  wifi.
+                </p>
+              )}
+              {cost === "offline" && (
+                <p style={{ fontSize: 13, lineHeight: 1.6 }}>
+                  There's <strong>no connection</strong> at the moment, so this won't get far.
+                </p>
+              )}
               {models && (
                 <div className="pressed col" style={{ borderRadius: 16, padding: 16, gap: 10 }}>
                   <span className="section-heading" style={{ fontSize: 10.5 }}>
