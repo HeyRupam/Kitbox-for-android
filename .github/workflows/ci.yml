@@ -76,6 +76,52 @@ jobs:
       - name: Build
         run: npm --prefix ui run build
 
+  android:
+    name: Cross-compile for a phone
+    # Ubuntu, not Windows: the NDK is the same compiler either way and the
+    # Linux runner is the quicker of the two to set one up on.
+    #
+    # Cargo only, with no Gradle, no JDK, no SDK platform and no emulator.
+    # That keeps it to a couple of minutes, and it is the half of an Android
+    # build that actually rots: a dependency bump that stops compiling for
+    # aarch64, a crate that quietly assumes it is being built for a desktop.
+    # Whether Gradle can package the result is a different question, and a
+    # slower one to ask on every push.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: aarch64-linux-android
+
+      # The same placeholder the engine job needs, for the same reason:
+      # `generate_context!` reads the frontend at compile time.
+      - name: A frontend for the macro to find
+        run: |
+          mkdir -p ui/dist
+          printf '<!doctype html><title>placeholder</title>' > ui/dist/index.html
+
+      # The NDK that ships with the runner image. Its clang is what compiles
+      # SQLite and libdeflate; without pointing cargo at it, the host linker
+      # is used and the error it gives says nothing about why.
+      - name: Point cargo at the NDK
+        run: |
+          TOOLS="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -d "$TOOLS" || { echo "no NDK at $TOOLS"; exit 1; }
+          {
+            echo "CC_aarch64-linux-android=$TOOLS/aarch64-linux-android29-clang"
+            echo "AR_aarch64-linux-android=$TOOLS/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TOOLS/aarch64-linux-android29-clang"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the engine and the shell for aarch64
+        run: cargo build -p kitbox-android --target aarch64-linux-android
+
   solver:
     name: The full solver sweep
     # Three and a half minutes of real encodes: worth doing on main and

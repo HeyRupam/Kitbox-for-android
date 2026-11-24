@@ -1,21 +1,24 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# Keep what Rust calls by name.
 #
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Four of these classes are never called from Kotlin at all. Rust reaches them
+# over JNI, asking the application's class loader for a class by its string
+# name and then for a static method by its string name. R8 cannot see a call
+# site that lives in a Rust string literal, so left to itself it renames the
+# methods to `a` and `b` — and the class survives, which makes the failure
+# worse, because `loadClass` succeeds and `call_static_method` is the thing
+# that fails, at runtime, in a release build only.
+#
+# Checked rather than assumed: the first release APK built here had
+# `Sharing`, `Publishing` and `Network` in the dex and no `shareFile`,
+# `publish` or `cost` anywhere in it.
+-keep class com.kitbox.android.Sharing { public static *; }
+-keep class com.kitbox.android.Publishing { public static *; }
+-keep class com.kitbox.android.Network { public static *; }
+-keep class com.kitbox.android.Incoming { public static *; }
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
-
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Line numbers in a crash report from a release build, which is the only
+# build anybody else will ever run. Without this a stack trace is a list of
+# `a.a.a` with no line to look at; `-renamesourcefileattribute` keeps the
+# file names themselves obfuscated.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

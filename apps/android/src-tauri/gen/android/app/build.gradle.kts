@@ -14,6 +14,27 @@ val tauriProperties = Properties().apply {
     }
 }
 
+/**
+ * The signing key, if this machine has one.
+ *
+ * `keystore.properties` and the `.jks` it points at are both ignored by git
+ * and must stay that way: a signing key in a public repository is the key to
+ * every future update of the app, not just this build. The README says how to
+ * make one.
+ *
+ * A machine without one still builds. It produces an unsigned APK, which is
+ * exactly what is wanted on a machine that has no business signing releases -
+ * CI, or a clone someone made to read the code - and the build says nothing
+ * went wrong because nothing did.
+ */
+val signing = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+val canSign = signing.getProperty("storeFile") != null
+
 android {
     compileSdk = 37
     namespace = "com.kitbox.android"
@@ -25,6 +46,17 @@ android {
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
+    signingConfigs {
+        if (canSign) {
+            create("release") {
+                storeFile = rootProject.file(signing.getProperty("storeFile"))
+                storePassword = signing.getProperty("storePassword")
+                keyAlias = signing.getProperty("keyAlias")
+                keyPassword = signing.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         getByName("debug") {
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -39,6 +71,9 @@ android {
             }
         }
         getByName("release") {
+            if (canSign) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             optimization {
                enable = true
             }

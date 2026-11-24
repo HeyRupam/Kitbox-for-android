@@ -1,8 +1,8 @@
 # Using Kitbox
 
-The short version, for the person at the keyboard rather than the one reading
-the source. Everything here happens on your own machine; nothing is uploaded,
-and there is no account.
+The short version, for the person holding the phone rather than the one
+reading the source. Everything here happens on the device; nothing is
+uploaded, and there is no account.
 
 ## The thing it was built for
 
@@ -33,22 +33,37 @@ on.
 **Recipes** are several steps saved as one: *crop to 200 × 230, then land it
 between 20 and 50 KB*. Build it once, then drop files on it forever.
 
-## Without opening the app at all
+## Starting from where the file already is
 
-Three ways in, all off until you switch them on in **Settings**:
+You rarely need to open Kitbox first. **Share** a photograph to it from
+Gallery, Files, your camera roll, a chat, or anything else with a share
+button, and Kitbox opens on the right tool with the file already loaded.
+Share several at once and they all arrive.
 
-* **Right-click a file in Explorer** → Kitbox → a size. The result appears in
-  your output folder and the window comes up afterwards showing what it did.
-  (On Windows 11 it sits under "Show more options".)
-* **Copy a picture, press Ctrl + Alt + K.** The compressed *file* lands on your
-  clipboard, ready to paste into an upload box.
-* **Watch a folder.** Anything your scanner or phone drops into it gets
-  compressed. Only new arrivals; the originals are never touched.
+It works the other way too: every finished result has a **Share** button, for
+sending that one file straight to the form, the chat or the mail it was made
+for.
+
+Two things the Windows version has that a phone cannot:
+
+* **No clipboard shortcut.** Android has no global hotkeys, and since Android
+  10 an app in the background cannot read the clipboard at all. Sharing a
+  screenshot to Kitbox is the nearest thing and takes about as long.
+* **No watched folders.** There is no folder a phone app may simply watch, and
+  doing it anyway would mean a permanent notification. Sharing from the app
+  that made the file covers the same ground from the other end.
 
 ## Where things go
 
-Finished files land in `Pictures\Kitbox`, and nothing is ever overwritten — a
-second run of the same file becomes `photo-kitbox-2.jpg`.
+Into your own storage, so results turn up in Gallery and in Files by
+themselves — pictures under **Pictures / Kitbox**, documents under
+**Download / Kitbox**. No permission is asked for and none is needed: an app
+may always hand over a file it made itself.
+
+Nothing is ever overwritten — a second run of the same file becomes
+`photo-kitbox-2.jpg`.
+
+Kitbox also keeps its own copy, which is what History and Share read.
 
 **History** keeps every file and the settings that made it, so the next time a
 form asks for the same thing you can take the finished file instead of making
@@ -58,8 +73,8 @@ again** to apply a past job's settings to a new file.
 It also means Kitbox is holding copies of your documents. Three ways to deal
 with that:
 
-* **Forget this** on any entry removes it and Kitbox's copy. The finished file
-  in your output folder is yours and stays.
+* **Forget this** on any entry removes it and Kitbox's copy. The one in
+  Pictures or Download is yours and stays.
 * **Tidy up** clears entries whose file has gone, and stored copies nothing
   points at.
 * **Let history forget** (Settings) drops the old ones on a schedule. It shows

@@ -1,41 +1,80 @@
-# Kitbox
+# Kitbox for Android
 
-An offline PDF and image toolkit for Windows. Everything runs on your own
-machine — no uploads, no file-size caps, no daily limits.
+An offline PDF and image toolkit for a phone. Everything runs on the device —
+no uploads, no file-size caps, no daily limits, and nothing to sign in to.
 
-The feature it exists for: **compress to a size, not a guess.** Type the range a
-form demands — "between 50 and 100 KB" — and Kitbox encodes the file repeatedly
-until the result lands inside it, then tells you exactly what that cost.
+The feature it exists for: **compress to a size, not a guess.** Give it the
+range a form demands — "between 50 and 100 KB" — and Kitbox encodes the file
+repeatedly until the result lands inside it, then says exactly what that cost.
+
+A phone is where this problem is worst. The photograph the form wants is
+already on it, and the usual answer is to upload it to a website and hope.
+
+## Where this came from
+
+This is a port of **Kitbox for Windows**, cloned at commit `873005f` with its
+history intact. The engine, the store, the command line and the whole React
+interface arrived finished and tested; what changed is the shell around them
+and the shape of the screens. [PROVENANCE.md](PROVENANCE.md) says how to ask
+git exactly what the port has touched.
+
+Most of this document describes the engine, which is the same on both. Where
+a section describes something only the Windows app has, it says so.
 
 ## Getting it
 
-**Using it rather than building it?** [USING.md](USING.md) is the short guide:
-the form-photo job, the three ways to work without opening the app, and what
-Kitbox will tell you rather than fake.
+You need [Rust](https://rustup.rs) 1.85 or newer, [Node](https://nodejs.org)
+22 or newer, and the Android SDK with an NDK. Set `ANDROID_HOME`; `NDK_HOME`
+is worked out for you if exactly one NDK is installed.
 
-Windows only. The desktop shell talks to WebView2 and the Windows registry;
-the engine underneath is portable, which is what the Android port would reuse.
-
-You need [Rust](https://rustup.rs) 1.85 or newer, [Node](https://nodejs.org) 22
-or newer, and the WebView2 runtime (already on Windows 11, and a small download
-on Windows 10).
-
-```bash
-npm install && npm --prefix ui install
+```powershell
+npm install; npm --prefix ui install
+rustup target add aarch64-linux-android x86_64-linux-android
 ```
 
-```bash
-npm run app
+Then, for an emulator:
+
+```powershell
+.\tools\android-build.ps1 -Install
 ```
 
-That builds the engine and opens the window. To make an installer instead:
+or for a real phone:
 
-```bash
-npm run app:build
+```powershell
+.\tools\android-build.ps1 -Abi arm64 -Release
 ```
 
-which writes `target/release/bundle/nsis/Kitbox_<version>_x64-setup.exe` — a
-per-user install needing no administrator.
+The script exists because two steps of `tauri android build` do not work on
+Windows: the CLI symlinks the compiled library into `jniLibs`, which needs
+Developer Mode, and Gradle's own Rust tasks shell out to a `node.bat` that
+does not exist. It copies instead of linking and runs cargo itself. Its
+header comment says so in more detail.
+
+### Signing a release
+
+A release is signed if this machine has a key, and built unsigned if it does
+not — so a clone can be built by anyone, and CI needs no secrets.
+
+To sign, make a key and tell Gradle where it is:
+
+```powershell
+keytool -genkeypair -v -keystore kitbox.jks -keyalg RSA -keysize 4096 `
+        -validity 10000 -alias kitbox
+```
+
+Then write `keystore.properties` beside `gradlew`:
+
+```properties
+storeFile=kitbox.jks
+storePassword=...
+keyAlias=kitbox
+keyPassword=...
+```
+
+Both the `.jks` and the `.properties` are ignored by git and must stay that
+way. The key is not just this build's signature: Android will refuse any
+future update that is not signed by the same one, so losing it or leaking it
+both end the app.
 
 ## What works today
 
@@ -63,25 +102,26 @@ covered by tests.
 | **PDF forms** — fill the fields, and lock them in | ✅ |
 | **Edit PDF** — text, highlights, shapes, freehand | ✅ |
 | **OCR** — read a scan, keep the page, add a hidden text layer | ✅ |
-| **HTML to PDF** — a web page or your own markup, rendered | ✅ |
-| **HTML to image** — the same page, photographed whole | ✅ |
+| **HTML to PDF** — a web page or your own markup, rendered | ⏳ needs the print framework |
+| **HTML to image** — the same page, photographed whole | ⏳ same |
 | **Photo editor** — tone and colour, with live preview | ✅ |
 | **PDF/A** — convert what can be, and name what can't | ✅ |
 | **Captions** — the heavy white-on-black look | ✅ |
 | **Remove background** — subject kept, backdrop your choice | ✅ |
-| **Upscale** — resample instantly, or reconstruct with a model | ✅ |
+| **Upscale** — resample instantly, or reconstruct with a model | ✅ the model is a 70 MB download |
 | **Blur faces** — find them, cover them, show what was found | ✅ |
 | **Batch** — one job, a whole folder of files | ✅ |
-| **Explorer right-click** — compress without opening the app | ✅ opt-in, Windows |
-| **Clipboard key** — copy a picture, press a key, paste a file | ✅ opt-in, Windows |
-| **Watched folders** — anything that lands gets compressed | ✅ opt-in |
+| **Share sheet** — into Kitbox from any app, and back out | ✅ replaces the right-click menu |
+| **Clipboard key** — copy a picture, press a key, paste a file | ❌ no global hotkeys on Android |
+| **Watched folders** — anything that lands gets compressed | ❌ needs a permanent service |
 | **Recipes** — several steps, saved and re-run as one | ✅ |
 | **Form presets** — check a file against a form, and fix it | ✅ editable JSON on disk |
 | Local history with **lineage shown**, filters and thumbnails | ✅ every tool |
 | **Forget** — remove an entry, its copy and its thumbnail | ✅ with a tidy-up sweep |
 | **Retention** — let history drop old steps by itself | ✅ opt-in |
 | **Run a past job again** on a new file | ✅ from History |
-| Command line | ✅ every tool |
+| Command line | ✅ every tool, on a desktop |
+| **Results in your gallery** — Pictures/Kitbox, Download/Kitbox | ✅ no permission asked |
 
 Measured on a real 1.3 MB, 4-page document: **93 KB** in 8 encodes, about 3.5
 seconds, every page intact and the text still text.
@@ -112,6 +152,12 @@ where it matters, not in a click handler — then leaving it by the panel's own
 button and reopening it working.
 
 ## Running it
+
+> The Windows shell is in `apps/desktop` and is **not built here**: it is left
+> in the tree as a reference for how a screen used to look. It is excluded
+> from the workspace, because it declares the same library name as the Android
+> shell and the two overwrite each other's output. Build it from the Windows
+> repository instead.
 
 Tauri picks where the window loads from by a cargo feature: without
 `custom-protocol` the app is a *dev* build and points at the dev server, with
@@ -298,6 +344,13 @@ is labelled as a visual comparison.
 
 ## Rendering a web page
 
+> **Not in this build.** It needs a browser engine's print-to-PDF, which on
+> Windows is WebView2. Android has the same capability in its print framework
+> and `WebView.createPrintDocumentAdapter`, and wiring it up is the one piece
+> of this port with a real native-code cost. The command is not registered
+> here, so the tile says *Soon* rather than opening a screen that cannot work.
+> The rest of this section describes how the Windows one does it.
+
 This is the one tool that cannot live in `mt-core`. Laying out HTML means a
 browser engine, and there is already one in the app: WebView2, which ships with
 Tauri and has `PrintToPdf` built in. Reimplementing CSS layout to keep the
@@ -422,6 +475,13 @@ everything else in that folder.
 
 ## A folder that looks after itself
 
+> **Not in this build, and not planned.** Watching a folder needs a permanent
+> foreground service and a notification nobody wants, and scoped storage makes
+> "watch this folder" a shaky idea to begin with — there is no folder a phone
+> app may simply watch. The share sheet covers the same need from the other
+> end: a scanner app shares its result, rather than dropping it somewhere for
+> Kitbox to notice. The rest of this section describes the Windows one.
+
 Point Kitbox at the folder your scanner writes to, or the one your phone syncs
 into, and anything that lands there is compressed to the size you set. Add it
 in Settings, pick a size, and that is the whole setup.
@@ -451,6 +511,12 @@ are skipped, as is anything Kitbox itself produced, so a watch pointed at the
 output folder cannot chase its own tail.
 
 ## Copy, press, paste
+
+> **Not in this build, and not possible.** Android has no global hotkeys, and
+> since Android 10 an app in the background cannot read the clipboard at all —
+> which is a good rule, and this is the cost of it. Sharing a screenshot to
+> Kitbox is the nearest equivalent and takes about as long. The rest of this
+> section describes the Windows one.
 
 The right-click menu covers files on disk. The clipboard key covers how images
 actually arrive the rest of the time: a screenshot, a crop from a web page,
@@ -810,6 +876,12 @@ are in there, and losing them to save one preset would be the worst thing this
 code could do.
 
 ## Without opening anything
+
+> **On Android this is the share sheet.** Share a photograph to Kitbox from
+> Gallery, Files, or anything else that can share, and it opens on the right
+> tool with the file already loaded. Results go back out the same way, and
+> land in Pictures/Kitbox or Download/Kitbox by themselves. The section below
+> describes the Windows version of the same idea.
 
 The fastest version of this job skips the app entirely. Turn on the right-click
 menu in Settings and Explorer gets:
