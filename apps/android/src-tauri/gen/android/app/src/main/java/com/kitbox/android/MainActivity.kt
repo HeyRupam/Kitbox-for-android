@@ -46,6 +46,7 @@ class MainActivity : TauriActivity() {
     // intent that opened it has already been handled. Staged to disk instead,
     // where it waits for the page to ask.
     Incoming.stage(this, intent)
+    Opening.stage(this, intent)
     current = WeakReference(this)
 
     super.onCreate(savedInstanceState)
@@ -61,5 +62,6 @@ class MainActivity : TauriActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     Incoming.stage(this, intent)
+    Opening.stage(this, intent)
   }
 }

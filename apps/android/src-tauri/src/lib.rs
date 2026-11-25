@@ -134,6 +134,8 @@ struct AppState {
     preset_dir: PathBuf,
     /// Where `Incoming.kt` leaves what another app shared, if anything has.
     incoming: PathBuf,
+    /// Where `Opening.kt` leaves the tool a shortcut or the tile asked for.
+    opening: PathBuf,
 }
 
 #[derive(Debug, Deserialize)]
@@ -3676,6 +3678,28 @@ async fn take_shell_run(state: State<'_, AppState>) -> Result<Option<ShellRun>, 
     take_incoming(&state.incoming)
 }
 
+/// Which tool a launcher shortcut or the Quick Settings tile asked for.
+///
+/// Taken rather than read, like a share: a shortcut opens one screen once,
+/// and coming back to the app later should not open it again.
+///
+/// The name is not checked here. `MainActivity` is exported, so any app can
+/// start it with any action, and the Kotlin side already refuses to write
+/// anything outside its own short list; the screen then checks what it gets
+/// against its own tiles before opening one. Two cheap checks at the ends
+/// beat a third list in the middle that can drift from both.
+#[tauri::command]
+async fn take_opening(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let Ok(text) = std::fs::read_to_string(&state.opening) else {
+        // Nothing was asked for, which is the ordinary case on every start.
+        return Ok(None);
+    };
+    let _ = std::fs::remove_file(&state.opening);
+
+    let tool = text.trim();
+    Ok(if tool.is_empty() { None } else { Some(tool.to_string()) })
+}
+
 /// One staged file, as `Incoming.kt` wrote it down.
 #[derive(Debug, Deserialize)]
 struct Staged {
@@ -5947,6 +5971,7 @@ pub fn run() {
             let cache_dir = app.path().app_cache_dir()?;
             std::fs::create_dir_all(&cache_dir)?;
             let incoming = cache_dir.join("incoming.json");
+            let opening = cache_dir.join("opening");
 
             app.manage(AppState {
                 store: Mutex::new(store),
@@ -5954,6 +5979,7 @@ pub fn run() {
                 model_dir,
                 preset_dir: preset_dir.clone(),
                 incoming,
+                opening,
             });
 
             // The retention rule, if there is one. Before anything else can
@@ -6018,6 +6044,7 @@ pub fn run() {
             network_cost,
             html_to_pdf,
             html_to_image,
+            take_opening,
             ocr_pdf,
             remove_background,
             upscale_image,

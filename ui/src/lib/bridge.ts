@@ -721,6 +721,18 @@ export async function takeShellRun(): Promise<ShellRun | null> {
   return invoke<ShellRun | null>("take_shell_run", {});
 }
 
+/**
+ * Which tool a launcher shortcut or the Quick Settings tile asked for.
+ *
+ * Taken once, like a share, and empty the rest of the time. The id is not to
+ * be trusted: the activity is exported, so check it against the tiles before
+ * opening anything.
+ */
+export async function takeOpening(): Promise<string | null> {
+  if (!isDesktop()) return null;
+  return invoke<string | null>("take_opening", {});
+}
+
 /** Called again while the app is already open and a right-click arrives. */
 export async function onShellRun(handle: (run: ShellRun) => void): Promise<() => void> {
   if (!isDesktop()) return () => undefined;

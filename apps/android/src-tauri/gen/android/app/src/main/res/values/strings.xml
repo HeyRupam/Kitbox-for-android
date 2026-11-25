@@ -1,4 +1,22 @@
 <resources>
     <string name="app_name">"Kitbox"</string>
     <string name="main_activity_title">"Kitbox"</string>
+
+    <!--
+        The Quick Settings tile and the launcher's long-press shortcuts.
+
+        Short labels are what fits under an icon, so they are two words at
+        most; the long ones are what the launcher shows when it has room.
+        Both say what happens rather than naming a feature.
+    -->
+    <string name="tile_label">"Compress"</string>
+
+    <string name="shortcut_compress_image_short">"Compress"</string>
+    <string name="shortcut_compress_image_long">"Compress a photo"</string>
+
+    <string name="shortcut_compress_pdf_short">"Shrink PDF"</string>
+    <string name="shortcut_compress_pdf_long">"Compress a PDF"</string>
+
+    <string name="shortcut_scan_short">"Scan"</string>
+    <string name="shortcut_scan_long">"Scan to PDF"</string>
 </resources>

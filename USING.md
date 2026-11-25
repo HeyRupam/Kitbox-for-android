@@ -44,6 +44,16 @@ It works the other way too: every finished result has a **Share** button, for
 sending that one file straight to the form, the chat or the mail it was made
 for.
 
+## Getting straight to a tool
+
+**Long-press the Kitbox icon** for *Compress a photo*, *Compress a PDF* or
+*Scan to PDF*, and it opens there rather than on the home screen.
+
+There is also a **Quick Settings tile**. Pull down the panel, tap the pencil
+or the gear to edit it, drag **Compress** in, and from then on compressing a
+photo is two taps from anywhere. Android does not let an app add its own
+tile, so that one-off drag is unavoidable.
+
 Two things the Windows version has that a phone cannot:
 
 * **No clipboard shortcut.** Android has no global hotkeys, and since Android

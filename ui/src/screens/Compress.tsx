@@ -30,12 +30,22 @@ export function Compress({
   onFiles,
   onBack,
   startPreset,
+  startsPdf = false,
 }: {
   files: File[];
   onFiles: (files: File[]) => void;
   onBack: () => void;
   /** Set when you arrived here from Form presets, with one already chosen. */
   startPreset?: Preset | null;
+  /**
+   * Which half of this screen to show before a file has been chosen.
+   *
+   * One screen serves two tiles, and until now it worked out which from the
+   * file, which meant arriving from Compress PDF - or from the launcher
+   * shortcut that says "Compress a PDF" - and being shown the image side
+   * until you picked something. The file still decides once there is one.
+   */
+  startsPdf?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>("target");
   const [targetMode, setTargetMode] = useState<TargetMode>("between");
@@ -68,7 +78,7 @@ export function Compress({
     return { kind: "range", value: { min: minKb * 1000, max: maxKb * 1000 } };
   }, [preset, targetMode, minKb, maxKb]);
 
-  const pdfMode = file ? isPdf(file) : false;
+  const pdfMode = file ? isPdf(file) : startsPdf;
   const originalUrl = useObjectUrl(pdfMode ? undefined : file);
 
   // Read the breakdown as soon as a PDF is selected, so you can see what you

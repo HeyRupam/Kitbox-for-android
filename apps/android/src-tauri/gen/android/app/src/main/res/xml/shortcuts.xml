@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Long-press the launcher icon. Three of them, because Android shows at
+    most four and the fourth slot is worth leaving to the system.
+
+    Each carries an action rather than an extra: a static shortcut can set
+    an action, and `Opening` turns it back into a tool id. The intents are
+    explicit, so no intent-filter is needed to receive them.
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="compress-image"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_compress_image_short"
+        android:shortcutLongLabel="@string/shortcut_compress_image_long">
+        <intent
+            android:action="com.kitbox.android.OPEN_COMPRESS_IMAGE"
+            android:targetPackage="com.kitbox.android"
+            android:targetClass="com.kitbox.android.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="compress-pdf"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_compress_pdf_short"
+        android:shortcutLongLabel="@string/shortcut_compress_pdf_long">
+        <intent
+            android:action="com.kitbox.android.OPEN_COMPRESS_PDF"
+            android:targetPackage="com.kitbox.android"
+            android:targetClass="com.kitbox.android.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="scan"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_scan_short"
+        android:shortcutLongLabel="@string/shortcut_scan_long">
+        <intent
+            android:action="com.kitbox.android.OPEN_SCAN"
+            android:targetPackage="com.kitbox.android"
+            android:targetClass="com.kitbox.android.MainActivity" />
+    </shortcut>
+</shortcuts>

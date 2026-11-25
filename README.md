@@ -115,6 +115,7 @@ covered by tests.
 | **Batch** — one job, a whole folder of files | ✅ |
 | **Share sheet** — into Kitbox from any app, and back out | ✅ replaces the right-click menu |
 | **Clipboard key** — copy a picture, press a key, paste a file | ❌ no global hotkeys on Android |
+| **Quick tile and shortcuts** — straight to a tool, from outside the app | ✅ what the key turns into here |
 | **Watched folders** — anything that lands gets compressed | ❌ needs a permanent service |
 | **Recipes** — several steps, saved and re-run as one | ✅ |
 | **Form presets** — check a file against a form, and fix it | ✅ editable JSON on disk |
@@ -563,11 +564,27 @@ output folder cannot chase its own tail.
 
 ## Copy, press, paste
 
-> **Not in this build, and not possible.** Android has no global hotkeys, and
+> **Not possible here, and replaced.** Android has no global hotkeys, and
 > since Android 10 an app in the background cannot read the clipboard at all —
 > which is a good rule, and this is the cost of it. Sharing a screenshot to
-> Kitbox is the nearest equivalent and takes about as long. The rest of this
-> section describes the Windows one.
+> Kitbox is the nearest equivalent and takes about as long.
+>
+> What the key was really for — not having to find the app and then find the
+> tool — is kept instead:
+>
+> * **A Quick Settings tile.** Pull down, tap *Compress*, and Kitbox opens on
+>   the compress screen. It has to be dragged into the panel once from its own
+>   edit screen; an app is not allowed to put one there itself, which is also
+>   the right rule.
+> * **Three launcher shortcuts.** Long-press the icon for *Compress a photo*,
+>   *Compress a PDF* or *Scan to PDF*.
+>
+> Both send an explicit intent back to the activity, and `Opening.kt` turns
+> the action into a tool name for the page to open. The activity is exported,
+> so that name is checked twice — against a fixed list in Kotlin, and against
+> the interface's own tiles before a screen is opened.
+>
+> The rest of this section describes the Windows one.
 
 The right-click menu covers files on disk. The clipboard key covers how images
 actually arrive the rest of the time: a screenshot, a crop from a web page,

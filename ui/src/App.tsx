@@ -36,7 +36,7 @@ import { Recipes } from "./screens/Recipes";
 import { Presets } from "./screens/Presets";
 import { categoriesFor, findTool, TOOLS, type Surface } from "./lib/tools";
 import type { BatchOutcome, Preset, ShellRun } from "./lib/types";
-import { filesFromShell, isDesktop, onShellRun, takeShellRun } from "./lib/bridge";
+import { filesFromShell, isDesktop, onShellRun, takeOpening, takeShellRun } from "./lib/bridge";
 import { usePhone } from "./lib/usePhone";
 
 export type Screen =
@@ -164,12 +164,30 @@ export function App() {
     [acceptFiles],
   );
 
+  // A launcher shortcut or the Quick Settings tile: a tool to open, and no
+  // files to open it with. The id is checked against the tiles before
+  // anything happens - the activity is exported, so any app on the phone can
+  // ask for any tool, and one that is not built would open onto nothing.
+  const askOpening = useCallback(() => {
+    takeOpening()
+      .then((id) => {
+        if (!id) return;
+        const tool = TOOLS.find((t) => t.id === id && t.status === "ready");
+        if (!tool) return;
+        setSurface(tool.surface);
+        openTool(tool.id);
+      })
+      .catch(() => undefined);
+  }, [openTool]);
+
   useEffect(() => {
     let stop: (() => void) | undefined;
-    const ask = () =>
+    const ask = () => {
       takeShellRun()
         .then((run) => run && acceptShellRun(run))
         .catch(() => undefined);
+      askOpening();
+    };
 
     ask();
     onShellRun(acceptShellRun)
@@ -199,7 +217,7 @@ export function App() {
       document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("focus", onReturn);
     };
-  }, [acceptShellRun]);
+  }, [acceptShellRun, askOpening]);
 
   // Android's back gesture is the only way back on a phone, and the system
   // closes the app when the page has nowhere to go. Tauri's activity asks the
@@ -278,6 +296,7 @@ export function App() {
             onFiles={setFiles}
             onBack={goHome}
             startPreset={pendingPreset}
+            startsPdf={tool.id === "pdf-compress"}
           />
         )}
 

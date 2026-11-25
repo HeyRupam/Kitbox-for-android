@@ -62,7 +62,32 @@
                 <data android:scheme="file" android:mimeType="image/*" />
                 <data android:scheme="file" android:mimeType="application/pdf" />
             </intent-filter>
+
+            <!--
+                Long-press the launcher icon. The shortcuts send explicit
+                intents back to this activity, so they need no filter of
+                their own; `Opening` reads the action.
+            -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!--
+            Kitbox in the Quick Settings panel. The permission is the one
+            Android requires so that only the system may bind this, and
+            `exported` has to be true for the system to reach it at all.
+        -->
+        <service
+            android:name=".KitboxTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <provider
           android:name="androidx.core.content.FileProvider"
