@@ -5548,7 +5548,7 @@ mod tests {
             eprintln!("skipping: no UI at {}", bridge_path.display());
             return;
         };
-        let lib = std::fs::read_to_string(root.join("src/lib.rs")).expect("own source");
+        let lib = source_of(&root.join("src/lib.rs"));
 
         let called = invoked_commands(&bridge);
         assert!(!called.is_empty(), "found no invoke() calls — the parser is wrong");
@@ -5671,11 +5671,27 @@ mod tests {
     /// Reading the source rather than calling anything, because what is being
     /// checked is how the code is shaped, which no amount of running it would
     /// show.
+    /// A file of this repository, with its line endings made uniform.
+    ///
+    /// Several tests below read source and look for a shape in it - the end
+    /// of a function, a name inside a call. Git hands a Windows checkout CRLF
+    /// and a Linux one LF, so a search for `"\n}\n"` matches on one machine
+    /// and never on the other.
+    ///
+    /// That is not hypothetical. `no_tool_names_its_own_output_file` looked
+    /// for exactly that and so took every command's body to run to the end of
+    /// the file, which handed it `unique_path`'s own definition and failed on
+    /// a tool that does nothing wrong. It passed here and failed on CI, on
+    /// the first run this repository ever had.
+    fn source_of(path: &Path) -> String {
+        std::fs::read_to_string(path)
+            .unwrap_or_else(|e| panic!("{} could not be read: {e}", path.display()))
+            .replace("\r\n", "\n")
+    }
+
     #[test]
     fn no_tool_names_its_own_output_file() {
-        let source =
-            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"))
-                .expect("own source");
+        let source = source_of(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"));
         // Everything above the tests. This one quotes the attribute it splits
         // on, so reading itself it would find a command whose name is a
         // fragment of its own code.
@@ -5707,9 +5723,7 @@ mod tests {
     /// output lands on disk, and the gallery never hears about it.
     #[test]
     fn every_tool_that_writes_a_file_records_it() {
-        let source =
-            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"))
-                .expect("own source");
+        let source = source_of(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"));
 
         // Protect and unlock are deliberately excluded: keeping a copy of a
         // document someone just encrypted, or the open version of one they
@@ -5763,13 +5777,10 @@ mod tests {
     /// it was `Printing`, added with the HTML tools, caught by chance.
     #[test]
     fn every_class_rust_asks_for_is_kept_from_the_shredder() {
-        let source =
-            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"))
-                .expect("own source");
-        let rules = std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("gen/android/app/proguard-rules.pro"),
-        )
-        .expect("the keep rules still live there");
+        let source = source_of(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"));
+        let rules = source_of(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("gen/android/app/proguard-rules.pro"),
+        );
 
         // Only the shell's own code, not the tests: this very test holds the
         // prefix it searches for, and matched itself the first time it ran.
