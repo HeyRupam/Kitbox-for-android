@@ -12,6 +12,8 @@ import type {
   HtmlSource,
   HtmlResult,
   HtmlPageSetup,
+  HtmlShotSetup,
+  HtmlShotResult,
   CompressRequest,
   CompressResult,
   ExportedPageResult,
@@ -435,6 +437,14 @@ export async function htmlToPdf(
   setup: HtmlPageSetup,
 ): Promise<HtmlResult> {
   return invoke<HtmlResult>("html_to_pdf", { request: { source, name, setup } });
+}
+
+export async function htmlToImage(
+  source: HtmlSource,
+  name: string,
+  setup: HtmlShotSetup,
+): Promise<HtmlShotResult> {
+  return invoke<HtmlShotResult>("html_to_image", { request: { source, name, setup } });
 }
 
 /**

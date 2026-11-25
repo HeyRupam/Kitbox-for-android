@@ -4,8 +4,28 @@ import android.content.Intent
 import android.os.Bundle
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import java.lang.ref.WeakReference
 
 class MainActivity : TauriActivity() {
+
+  companion object {
+    private var current = WeakReference<MainActivity>(null)
+
+    /**
+     * The activity, for code that needs a window rather than a context.
+     *
+     * [Printing] is the only caller and it needs one for a real reason: a
+     * WebView that is not in a window never produces a second frame, so a
+     * page rendered through one comes out as its first screenful repeated.
+     * Tauri hands plugin code an application context, which cannot be cast
+     * to this, hence the handle.
+     *
+     * Weak, because nothing here should keep a destroyed activity alive, and
+     * every caller is required to cope with null.
+     */
+    @JvmStatic
+    fun get(): MainActivity? = current.get()
+  }
   override fun onCreate(savedInstanceState: Bundle?) {
     // Debug builds expose the webview to Chrome DevTools over an abstract
     // socket, which is the only way to read a console message or evaluate
@@ -26,6 +46,7 @@ class MainActivity : TauriActivity() {
     // intent that opened it has already been handled. Staged to disk instead,
     // where it waits for the page to ask.
     Incoming.stage(this, intent)
+    current = WeakReference(this)
 
     super.onCreate(savedInstanceState)
   }

@@ -1992,6 +1992,121 @@ struct HtmlResponse {
     note: String,
 }
 
+/// How big a picture of a page, and in what.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ShotSetup {
+    /// CSS pixels across. The finished image is this wide.
+    width: u32,
+    /// The whole drop, or only the first screenful.
+    full_page: bool,
+    /// CSS pixels tall for that screenful, and the height the page believes
+    /// it has either way, which decides what a full-height element covers.
+    viewport: u32,
+    backgrounds: bool,
+    /// 0.1-2.0.
+    scale: f64,
+    /// png or jpeg.
+    format: String,
+    /// 1-100, and ignored by PNG, which is lossless.
+    quality: u32,
+    settle_ms: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ShotRequest {
+    source: HtmlSource,
+    name: String,
+    setup: ShotSetup,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShotResponse {
+    output_path: String,
+    width: u32,
+    height: u32,
+    /// How tall the whole page was, which is more than `height` when the
+    /// picture hit the renderer's ceiling.
+    full_height: u32,
+    source: String,
+    size: u64,
+    warnings: Vec<String>,
+    note: String,
+}
+
+/// What Kotlin hands back: a path, then `key=value` lines.
+///
+/// The path is a file for an image and a directory of one-page PDFs for a
+/// document - see `Printing.toPdf` for why it cannot be one file.
+///
+/// The renderer has numbers to report as well as a path - how many pages it
+/// drew against how many the page needed, the size of a picture against the
+/// size of the page it came from - and every one of them is something the
+/// person should see rather than have to guess at. Three integers down a
+/// string beats a second JNI call for each, and beats putting a JSON writer
+/// on the Kotlin side.
+struct Rendered {
+    path: String,
+    numbers: Vec<(String, i64)>,
+}
+
+impl Rendered {
+    // Only the Android build has a renderer to parse an answer from. The
+    // parsing itself is plain string work, so it is tested on the host, which
+    // is where the tests are actually run.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    fn parse(raw: &str) -> Result<Self, String> {
+        let mut lines = raw.lines();
+        let path = lines.next().unwrap_or("").trim().to_string();
+        if path.is_empty() {
+            return Err("the renderer did not say where it wrote the file".into());
+        }
+        let numbers = lines
+            .filter_map(|line| {
+                let (key, value) = line.trim().split_once('=')?;
+                Some((key.to_string(), value.parse().ok()?))
+            })
+            .collect();
+        Ok(Self { path, numbers })
+    }
+
+    /// A number the renderer reported, or 0 if it did not report it.
+    ///
+    /// Zero rather than an error on purpose: these are for describing what
+    /// happened, and a missing count is not worth failing a render that
+    /// produced a file. Each caller checks the file itself.
+    fn number(&self, key: &str) -> i64 {
+        self.numbers.iter().find(|(k, _)| k == key).map(|(_, v)| *v).unwrap_or(0)
+    }
+}
+
+/// Markup, address, and a phrase naming where the page came from.
+///
+/// Both HTML tools take the same three sources and owe the same sentence for
+/// the one Android cannot give them, so the refusal lives here once.
+fn html_source(source: &HtmlSource) -> Result<(Option<String>, Option<String>, String), String> {
+    match source {
+        HtmlSource::Html(markup) => Ok((Some(markup.clone()), None, "your markup".to_string())),
+        HtmlSource::Url(address) => {
+            // The only part of Kitbox that fetches anything for a document.
+            if !address.starts_with("http://") && !address.starts_with("https://") {
+                return Err("a web address has to start with http:// or https://".into());
+            }
+            Ok((None, Some(address.clone()), address.clone()))
+        }
+        HtmlSource::File(path) => {
+            // Named rather than shrugged at, so the message says which
+            // file it could not open as well as why.
+            Err(format!(
+                "{path} cannot be opened from here: Android hands an app a content \
+                 URI rather than a path. Open the file and send its text instead."
+            ))
+        }
+    }
+}
+
 /// Page sizes in mils, which is what Android's print attributes speak.
 fn page_size_mils(size: &str) -> (i32, i32) {
     match size.to_ascii_lowercase().as_str() {
@@ -2015,24 +2130,7 @@ async fn html_to_pdf(
 ) -> Result<HtmlResponse, String> {
     let started = Instant::now();
 
-    let (html, url, described) = match &request.source {
-        HtmlSource::Html(markup) => (Some(markup.clone()), None, "your markup".to_string()),
-        HtmlSource::Url(address) => {
-            // The only part of Kitbox that fetches anything for a document.
-            if !address.starts_with("http://") && !address.starts_with("https://") {
-                return Err("a web address has to start with http:// or https://".into());
-            }
-            (None, Some(address.clone()), address.clone())
-        }
-        HtmlSource::File(path) => {
-            // Named rather than shrugged at, so the message says which
-            // file it could not open as well as why.
-            return Err(format!(
-                "{path} cannot be opened from here: Android hands an app a content \
-                 URI rather than a path. Open the file and send its text instead."
-            ));
-        }
-    };
+    let (html, url, described) = html_source(&request.source)?;
     let mut warnings = Vec::new();
     warnings.push(
         "Long pages are split by height alone, so a line sitting on a page boundary is \
@@ -2070,11 +2168,44 @@ async fn html_to_pdf(
         request.setup.settle_ms,
     )?;
 
-    let bytes = std::fs::read(&rendered)
-        .map_err(|e| format!("the rendered page could not be read back: {e}"))?;
-    let _ = std::fs::remove_file(&rendered);
+    // The renderer writes one PDF per page, for the reason its own comment
+    // gives, so the pages are stitched together here rather than there:
+    // `mt-core` already merges PDFs and is tested at it, and the alternative
+    // would be a PDF writer in Kotlin.
+    let parts_dir = PathBuf::from(&rendered.path);
+    let written = rendered.number("pages").max(0) as usize;
+    let mut parts = Vec::with_capacity(written);
+    for index in 0..written {
+        let part = parts_dir.join(format!("page-{index}.pdf"));
+        parts.push(
+            std::fs::read(&part)
+                .map_err(|e| format!("page {} could not be read back: {e}", index + 1))?,
+        );
+    }
+    let _ = std::fs::remove_dir_all(&parts_dir);
+    if parts.is_empty() {
+        return Err("the renderer finished without producing a page".into());
+    }
+    let bytes = if parts.len() == 1 {
+        parts.remove(0)
+    } else {
+        mt_core::engine::pdf::merge(&parts).map_err(|e| e.to_string())?.0
+    };
 
     let pages = mt_core::engine::pdf::page_summaries(&bytes).map(|p| p.len() as u32).unwrap_or(0);
+
+    // A long document runs out of renderer before it runs out of pages.
+    // Saying so is the difference between a short document and one that lost
+    // its tail: the page count below is the count in the file either way, so
+    // without this the dropped part would never be mentioned anywhere.
+    let wanted = rendered.number("wanted");
+    if wanted > i64::from(pages) && pages > 0 {
+        warnings.push(format!(
+            "The document needed {wanted} sheets and this PDF holds the first {pages}. The \
+             whole page has to be laid out and drawn in one go, and that is as much as \
+             fits on a phone."
+        ));
+    }
 
     let path = write_output(&state, &request.name, "pdf", &bytes)?;
     let _ = remember(
@@ -2102,6 +2233,109 @@ async fn html_to_pdf(
         note: "Each page is a picture of the page rather than text you can select or \
                search. Android will not let an app drive its print pipeline directly, so \
                the page is painted rather than printed; the Windows version makes real text."
+            .to_string(),
+    })
+}
+
+/// Render a web page, or markup of your own, to one long image.
+///
+/// The cheaper half of the pair, and the one with nothing to apologise for: a
+/// picture of a page is exactly what was asked for, so the PDF's awkwardness
+/// about painted text does not arise. It shares the whole loading and layout
+/// path with [`html_to_pdf`] and differs only in what it draws onto.
+#[tauri::command]
+async fn html_to_image(
+    state: State<'_, AppState>,
+    request: ShotRequest,
+) -> Result<ShotResponse, String> {
+    let started = Instant::now();
+
+    let (html, url, described) = html_source(&request.source)?;
+    let jpeg = request.setup.format.eq_ignore_ascii_case("jpeg")
+        || request.setup.format.eq_ignore_ascii_case("jpg");
+    let extension = if jpeg { "jpg" } else { "png" };
+
+    let mut warnings = Vec::new();
+    if url.is_some() {
+        warnings.push(
+            "Pictures a page only loads once you scroll to them will be blank: nothing \
+             scrolls here, the whole page is laid out at once and drawn."
+                .to_string(),
+        );
+    }
+    if (request.setup.scale - 1.0).abs() > f64::EPSILON {
+        warnings.push(
+            "Scale here changes the page's layout zoom rather than scaling the finished \
+             picture, so a page may reflow rather than simply grow."
+                .to_string(),
+        );
+    }
+
+    let scale = (request.setup.scale.clamp(0.1, 2.0) * 100.0).round() as i32;
+    let rendered = render_to_image(
+        html.as_deref(),
+        url.as_deref(),
+        request.setup.width as i32,
+        request.setup.full_page,
+        request.setup.viewport as i32,
+        request.setup.backgrounds,
+        scale,
+        request.setup.settle_ms,
+        if jpeg { "jpeg" } else { "png" },
+        request.setup.quality as i32,
+    )?;
+
+    let bytes = std::fs::read(&rendered.path)
+        .map_err(|e| format!("the rendered page could not be read back: {e}"))?;
+    let _ = std::fs::remove_file(&rendered.path);
+
+    let width = rendered.number("width").max(0) as u32;
+    let height = rendered.number("height").max(0) as u32;
+    let full_height = rendered.number("full").max(0) as u32;
+
+    // A very long page is cut rather than quietly scaled to fit: a picture
+    // narrower than the width that was asked for would be the more
+    // surprising answer.
+    if request.setup.full_page && full_height > height {
+        warnings.push(format!(
+            "The page is {full_height} pixels tall and this picture holds the first \
+             {height}. The whole page has to be laid out and drawn in one go, and that \
+             is as far as it goes on a phone."
+        ));
+    }
+
+    let path = write_output(&state, &request.name, extension, &bytes)?;
+    let _ = remember(
+        &state,
+        Recorded {
+            tool: "html-to-image",
+            recipe: serde_json::json!({
+                "tool": "html-to-image",
+                "source": described,
+                "setup": {
+                    "width": request.setup.width,
+                    "fullPage": request.setup.full_page,
+                    "format": extension,
+                },
+            }),
+            inputs: Vec::new(),
+            outputs: vec![(path.clone(), bytes.as_slice())],
+            summary: format!("{described} -> {width}x{height}"),
+            duration_ms: started.elapsed().as_millis() as i64,
+        },
+    );
+
+    Ok(ShotResponse {
+        output_path: path.to_string_lossy().into_owned(),
+        width,
+        height,
+        full_height,
+        source: described,
+        size: bytes.len() as u64,
+        warnings,
+        note: "Drawn by the same browser engine the app itself runs in, with no sign-in \
+               and no history of yours, so a page behind a login or a consent wall comes \
+               out the way it looks to a stranger."
             .to_string(),
     })
 }
@@ -2147,7 +2381,7 @@ fn print_to_pdf(
     backgrounds: bool,
     scale: i32,
     settle_ms: u64,
-) -> Result<String, String> {
+) -> Result<Rendered, String> {
     use jni::objects::{JObject, JValue};
 
     let ctx = ndk_context::android_context();
@@ -2189,9 +2423,72 @@ fn print_to_pdf(
         return Err(message);
     }
     let got = called.and_then(|v| v.l()).map_err(|e| e.to_string())?;
-    let path: String =
+    let raw: String =
         env.get_string(&jni::objects::JString::from(got)).map_err(|e| e.to_string())?.into();
-    Ok(path)
+    Rendered::parse(&raw)
+}
+
+/// Hand the page to Kotlin, which draws it into one bitmap.
+#[cfg(target_os = "android")]
+#[allow(clippy::too_many_arguments)]
+fn render_to_image(
+    html: Option<&str>,
+    url: Option<&str>,
+    width: i32,
+    full_page: bool,
+    viewport: i32,
+    backgrounds: bool,
+    scale: i32,
+    settle_ms: u64,
+    format: &str,
+    quality: i32,
+) -> Result<Rendered, String> {
+    use jni::objects::{JObject, JValue};
+
+    let ctx = ndk_context::android_context();
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }
+        .map_err(|e| format!("no Java VM: {e}"))?;
+    let mut env = vm.attach_current_thread().map_err(|e| format!("no JNI thread: {e}"))?;
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    let class = kotlin_class(&mut env, &context, "com.kitbox.android.Printing")?;
+
+    let j_html = match html {
+        Some(text) => env.new_string(text).map_err(|e| e.to_string())?.into(),
+        None => JObject::null(),
+    };
+    let j_url = match url {
+        Some(text) => env.new_string(text).map_err(|e| e.to_string())?.into(),
+        None => JObject::null(),
+    };
+    let j_format: JObject = env.new_string(format).map_err(|e| e.to_string())?.into();
+
+    let called = env.call_static_method(
+        &class,
+        "toImage",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;IZIZIJ\
+         Ljava/lang/String;I)Ljava/lang/String;",
+        &[
+            JValue::Object(&context),
+            JValue::Object(&j_html),
+            JValue::Object(&j_url),
+            JValue::Int(width),
+            JValue::Bool(u8::from(full_page)),
+            JValue::Int(viewport),
+            JValue::Bool(u8::from(backgrounds)),
+            JValue::Int(scale),
+            JValue::Long(settle_ms as i64),
+            JValue::Object(&j_format),
+            JValue::Int(quality),
+        ],
+    );
+
+    if let Some(message) = thrown_message(&mut env) {
+        return Err(message);
+    }
+    let got = called.and_then(|v| v.l()).map_err(|e| e.to_string())?;
+    let raw: String =
+        env.get_string(&jni::objects::JString::from(got)).map_err(|e| e.to_string())?.into();
+    Rendered::parse(&raw)
 }
 
 #[cfg(not(target_os = "android"))]
@@ -2206,8 +2503,25 @@ fn print_to_pdf(
     _backgrounds: bool,
     _scale: i32,
     _settle_ms: u64,
-) -> Result<String, String> {
+) -> Result<Rendered, String> {
     Err("rendering a page needs Android's print framework".into())
+}
+
+#[cfg(not(target_os = "android"))]
+#[allow(clippy::too_many_arguments)]
+fn render_to_image(
+    _html: Option<&str>,
+    _url: Option<&str>,
+    _width: i32,
+    _full_page: bool,
+    _viewport: i32,
+    _backgrounds: bool,
+    _scale: i32,
+    _settle_ms: u64,
+    _format: &str,
+    _quality: i32,
+) -> Result<Rendered, String> {
+    Err("rendering a page needs Android's browser engine".into())
 }
 
 /// What the connection would cost to use.
@@ -5414,6 +5728,85 @@ mod tests {
         );
     }
 
+    /// Every class Rust asks for by name is kept by the release build.
+    ///
+    /// Written because it had already gone wrong twice. R8 cannot see a call
+    /// site that lives in a Rust string literal, so it renames the methods;
+    /// the class itself survives, which makes it worse, because `loadClass`
+    /// succeeds and the failure is a missing method at runtime in a release
+    /// build only - the one build nobody developing this ever runs. The first
+    /// time it was three classes, caught by reading the dex. The second time
+    /// it was `Printing`, added with the HTML tools, caught by chance.
+    #[test]
+    fn every_class_rust_asks_for_is_kept_from_the_shredder() {
+        let source =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"))
+                .expect("own source");
+        let rules = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("gen/android/app/proguard-rules.pro"),
+        )
+        .expect("the keep rules still live there");
+
+        // Only the shell's own code, not the tests: this very test holds the
+        // prefix it searches for, and matched itself the first time it ran.
+        let shell = source.split("#[cfg(test)]").next().expect("source before the tests");
+
+        let mut asked: Vec<&str> = shell
+            .match_indices("\"com.kitbox.android.")
+            .filter_map(|(at, _)| {
+                let rest = &shell[at + 1..];
+                let name = &rest[..rest.find('"')?];
+                // A prefix with nothing after the dot is not a class.
+                name.rsplit('.').next().filter(|last| !last.is_empty()).map(|_| name)
+            })
+            .collect();
+        asked.sort_unstable();
+        asked.dedup();
+        // A canary rather than a count. `Publishing` is how every finished
+        // file reaches the gallery, so if the scan above stops finding even
+        // that, it has stopped watching anything and is only pretending.
+        assert!(
+            asked.contains(&"com.kitbox.android.Publishing"),
+            "only found {asked:?}; the JNI lookup has changed shape and this test is no \
+             longer reading it"
+        );
+
+        for class in asked {
+            assert!(
+                rules.contains(&format!("-keep class {class} ")),
+                "Rust looks up '{class}' by name, and proguard-rules.pro does not keep it. \
+                 A release build will rename its methods and fail at runtime."
+            );
+        }
+    }
+
+    /// The renderer's own numbers survive the trip back from Kotlin.
+    ///
+    /// These are what the warnings about a cut-off page are built from, so a
+    /// parser that quietly returned nothing would turn "this holds the first
+    /// 13000 pixels of 40000" into silence.
+    #[test]
+    fn the_renderers_numbers_come_back() {
+        let got = Rendered::parse("/data/cache/shot-1.png\nwidth=1000\nheight=13000\nfull=40000")
+            .expect("a path and three numbers");
+        assert_eq!(got.path, "/data/cache/shot-1.png");
+        assert_eq!(got.number("width"), 1000);
+        assert_eq!(got.number("full"), 40_000);
+
+        // A number nobody reported reads as zero rather than failing the
+        // render, because the file is already written by then.
+        assert_eq!(got.number("pages"), 0);
+
+        // Windows line endings, in case the JNI string ever arrives with them.
+        let crlf = Rendered::parse("/tmp/a.pdf\r\npages=7\r\nwanted=9\r\n").expect("parsed");
+        assert_eq!(crlf.path, "/tmp/a.pdf");
+        assert_eq!(crlf.number("wanted"), 9);
+
+        // No path means no file, whatever else came back.
+        assert!(Rendered::parse("").is_err());
+        assert!(Rendered::parse("\nwidth=10").is_err());
+    }
+
     #[test]
     fn output_names_never_overwrite() {
         let dir = std::env::temp_dir().join("kitbox-unique-test");
@@ -5624,6 +6017,7 @@ pub fn run() {
             fetch_models,
             network_cost,
             html_to_pdf,
+            html_to_image,
             ocr_pdf,
             remove_background,
             upscale_image,

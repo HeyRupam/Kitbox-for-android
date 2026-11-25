@@ -644,7 +644,7 @@ export interface OcrResult {
   size: number;
 }
 
-/* ---- HTML to PDF ---- */
+/* ---- HTML to PDF, and HTML to image ---- */
 
 export type HtmlSource =
   | { kind: "html"; value: string }
@@ -664,6 +664,31 @@ export interface HtmlPageSetup {
 export interface HtmlResult {
   outputPath: string;
   pages: number;
+  source: string;
+  size: number;
+  warnings: string[];
+  note: string;
+}
+
+export interface HtmlShotSetup {
+  /** CSS pixels across, and the width of the finished image. */
+  width: number;
+  fullPage: boolean;
+  /** CSS pixels tall, for the screenful and for what the page thinks it has. */
+  viewport: number;
+  backgrounds: boolean;
+  scale: number;
+  format: "png" | "jpeg";
+  quality: number;
+  settleMs: number;
+}
+
+export interface HtmlShotResult {
+  outputPath: string;
+  width: number;
+  height: number;
+  /** Taller than `height` when the page ran past what one image can hold. */
+  fullHeight: number;
   source: string;
   size: number;
   warnings: string[];

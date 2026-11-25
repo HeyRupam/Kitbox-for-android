@@ -99,5 +99,7 @@ happens on a copy.
 
 The models for OCR, background removal, upscaling and face blurring are
 downloaded once, on first use, and the app tells you the size and source before
-it fetches anything. That and **HTML to PDF** (which fetches the page you ask
-for) are the only times Kitbox uses the network.
+it fetches anything. That and the two HTML tools (**HTML to PDF** and **HTML to
+image**, which fetch the page you ask for) are the only times Kitbox uses the
+network. Give either of them your own markup instead of an address and nothing
+leaves the phone.

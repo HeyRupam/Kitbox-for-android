@@ -102,8 +102,8 @@ covered by tests.
 | **PDF forms** — fill the fields, and lock them in | ✅ |
 | **Edit PDF** — text, highlights, shapes, freehand | ✅ |
 | **OCR** — read a scan, keep the page, add a hidden text layer | ✅ |
-| **HTML to PDF** — a web page or your own markup, rendered | ⏳ needs the print framework |
-| **HTML to image** — the same page, photographed whole | ⏳ same |
+| **HTML to PDF** — a web page or your own markup, rendered | ✅ each page is a picture, not text |
+| **HTML to image** — the same page, photographed whole | ✅ |
 | **Photo editor** — tone and colour, with live preview | ✅ |
 | **PDF/A** — convert what can be, and name what can't | ✅ |
 | **Captions** — the heavy white-on-black look | ✅ |
@@ -344,12 +344,44 @@ is labelled as a visual comparison.
 
 ## Rendering a web page
 
-> **Not in this build.** It needs a browser engine's print-to-PDF, which on
-> Windows is WebView2. Android has the same capability in its print framework
-> and `WebView.createPrintDocumentAdapter`, and wiring it up is the one piece
-> of this port with a real native-code cost. The command is not registered
-> here, so the tile says *Soon* rather than opening a screen that cannot work.
-> The rest of this section describes how the Windows one does it.
+> **Built here, differently.** Both halves work on Android, and neither works
+> the way the rest of this section describes. `Printing.kt` holds the whole of
+> it; its own comment is the long version. Three differences matter:
+>
+> * **Nothing is printed.** `PrintManager.print` would put a printer chooser
+>   in front of someone who asked for a file, and
+>   `WebView.createPrintDocumentAdapter` cannot be driven at all — both of its
+>   result callbacks have package-private constructors, and the usual
+>   workaround (a subclass in a hand-made `android.print` package) compiles
+>   and then throws, because package-private access is per runtime package and
+>   the framework comes from another classloader. So the page is *drawn*: laid
+>   out at the width of the paper and painted onto each page's canvas.
+> * **The PDF's text is not text.** A PDF canvas records drawing operations
+>   rather than pixels, but WebView does not draw through it that way —
+>   Chromium composites to a bitmap and hands that over. A rendered file was
+>   opened and checked: seven image XObjects, no font objects. So each page is
+>   a picture, and the tool says so on screen. The Windows version makes real
+>   text; this is the one place the port is plainly worse.
+> * **The renderer has to be in the window, at the document's full height.**
+>   Both halves of that are load-bearing, and each was found the hard way. A
+>   WebView outside a window renders its first screenful and then stops: every
+>   later scroll moves the page, reports that it moved, and hands back the
+>   first screenful again. Seventeen bands of a long document all came back as
+>   band one — at three widths, three band heights, with a third of a second to
+>   settle between each, scrolling the view, scrolling the document, and both.
+>   Attached *and* laid out one screenful tall, it still paints only what it is
+>   looking at. Attached and laid out at the whole document's height, one draw
+>   produces the lot. So a hidden WebView is added behind Tauri's own, given
+>   the full height, drawn once, and removed.
+>
+> That last point has a price: the page is rasterized whole, so there is a
+> ceiling on how long a document can be — around eighty million device pixels,
+> which at a phone's density is roughly ten thousand CSS pixels at 1200 across,
+> or fifteen A4 pages. Past that the render is cut, and both tools say how much
+> of how much they kept.
+>
+> The rest of this section describes how the Windows one does it, which is
+> still the better design where it is available.
 
 This is the one tool that cannot live in `mt-core`. Laying out HTML means a
 browser engine, and there is already one in the app: WebView2, which ships with
@@ -375,6 +407,23 @@ the obvious failure is a tall image whose lower half is blank.
 
 Past 8000 pixels a window stops being composited, so that is the limit, and
 going over it is reported rather than silently truncated.
+
+> **On Android** the picture is a separate tool rather than a filename
+> convention, because a phone has no filename to type: `HTML to image` and
+> `HTML to PDF` are two tiles over one screen with a switch at the top. The
+> limit here is memory rather than compositing, and it comes twice over: the
+> render ceiling above, and then sixteen million pixels for the image itself,
+> because one bitmap has to exist whole to be encoded, with no equivalent of
+> the PDF's page-at-a-time write. Whichever binds first is reported.
+>
+> Width is honoured exactly, because a picture narrower than the one you asked
+> for is the more surprising answer; the page is laid out at that width times
+> the screen's density and sampled down, so the text is sharper than a
+> straight render at final size.
+>
+> One thing to know: nothing ever scrolls, so pictures a page only loads once
+> you scroll to them come out blank. The screen warns about it for a web
+> address.
 
 Two things worth knowing. The picture comes out in *physical* pixels, so a 1280
 layout on a 125%-scaled display gives a 1600-wide image — sharper, not wrong.

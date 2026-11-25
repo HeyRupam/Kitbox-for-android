@@ -5,7 +5,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { BottomNav } from "./components/BottomNav";
 import { Home } from "./screens/Home";
 import { Compress } from "./screens/Compress";
-import { Html } from "./screens/Html";
+import { Html, type HtmlOutput } from "./screens/Html";
 import { Pages } from "./screens/Pages";
 import { Merge } from "./screens/Merge";
 import { ToPdf } from "./screens/ToPdf";
@@ -83,6 +83,12 @@ const TRANSFORM_TOOLS: Record<string, TransformTool> = {
 const SECURITY_TOOLS: Record<string, SecurityMode> = {
   "pdf-protect": "protect",
   "pdf-unlock": "unlock",
+};
+
+/** The two tiles the one HTML screen stands behind, and which half each is. */
+const HTML_TOOLS: Record<string, HtmlOutput> = {
+  "pdf-from-html": "pdf",
+  "image-from-html": "image",
 };
 
 /**
@@ -390,7 +396,9 @@ export function App() {
           <Merge files={files} onFiles={setFiles} onBack={goHome} />
         )}
 
-        {screen.name === "tool" && tool && tool.id === "pdf-from-html" && <Html onBack={goHome} />}
+        {screen.name === "tool" && tool && HTML_TOOLS[tool.id] && (
+          <Html output={HTML_TOOLS[tool.id]} onBack={goHome} />
+        )}
 
         {screen.name === "tool" && tool && !BUILT.includes(tool.id) && (
           <NotBuiltYet name={tool.name} onBack={goHome} />
@@ -646,11 +654,16 @@ function RailLink({
 /**
  * The screen behind a tile marked "soon".
  *
- * `BUILT` is every tool whose status is "ready", so this is reached by exactly
- * the ones that are not - today the two HTML tools and nothing else, which is
- * why it can name their reason. Mark a third tool "soon" and this paragraph
- * becomes a lie about it; give the reason per tool at that point rather than
- * leaving it to be discovered.
+ * Nothing is marked "soon" today, so nothing reaches this: all forty tiles
+ * have a screen. It stays because `BUILT` is derived from the tiles' own
+ * status, and a tile added as "soon" tomorrow would otherwise open onto a
+ * blank page.
+ *
+ * It used to name the reason - a browser engine, for the two HTML tools -
+ * which was the right thing to say while that was the only reason there was.
+ * A single screen cannot say that about a tool nobody has added yet, so if
+ * you mark something "soon", give it its own sentence here rather than
+ * letting this one stand in for it.
  */
 function NotBuiltYet({ name, onBack }: { name: string; onBack: () => void }) {
   return (
@@ -659,10 +672,8 @@ function NotBuiltYet({ name, onBack }: { name: string; onBack: () => void }) {
         {name}
       </h1>
       <p style={{ color: "var(--text-subtle)", maxWidth: 520, lineHeight: 1.6 }}>
-        This one needs a browser engine to lay out the page before anything can be saved
-        from it. Android has that in its print framework, and wiring it up is the piece of
-        this app with a real native-code cost, so it is not done yet. Every other tool here
-        works.
+        This tile is here but the screen behind it is not built yet. Everything else you
+        can see works.
       </p>
       <button type="button" className="raised-sm btn" style={{ alignSelf: "flex-start" }} onClick={onBack}>
         Back to all tools
