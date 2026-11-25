@@ -11,7 +11,7 @@
 //! written. What stayed is the part that was never about Windows.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use base64::Engine as _;
@@ -32,6 +32,92 @@ use mt_store::{FileMeta, NewJob, Store};
 /// of input is already several hundred megabytes live, and past that the
 /// low-memory killer takes the app with no message at all.
 const MOST_BYTES: usize = 150 * 1000 * 1000;
+
+/// The most pixels an image may hold.
+///
+/// The ceiling the byte one cannot see. A decoded image is four bytes a
+/// pixel whatever it weighed on disk, so a 108 megapixel phone photograph is
+/// about 12 MB of JPEG - comfortably inside [`MOST_BYTES`] - and 432 MB the
+/// instant anything opens it. Twenty-four megapixels is 96 MB decoded, which
+/// a phone can hold while it works.
+///
+/// The interface shrinks a picture past this before it sends it, and says so.
+/// This is the wall behind that, for everything arriving another way: a
+/// share from Gallery, a recipe replayed on a file from disk, a batch.
+const MOST_PIXELS: u64 = 24_000_000;
+
+/// The marker that says the bytes are already on this side.
+///
+/// Base64 has no colon in its alphabet, so nothing that is really base64 can
+/// be mistaken for one of these.
+const STAGED: &str = "staged:";
+
+/// Where [`stage_chunk`] writes, for [`Wire`] to find.
+///
+/// A static because serde hands a `Deserialize` no context whatsoever, and
+/// this is the one place every file passes through. The alternative - a
+/// `file: Option<FileRef>` beside the bytes on forty-odd request structs -
+/// is forty-odd chances to miss one, and a missed one is a tool that still
+/// takes the whole file in a single message.
+static STAGE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// The file a token names, if the token is one we could have issued.
+///
+/// Tokens are checked rather than trusted. They arrive from the page, which
+/// is ours, but they are a filename either way and `..` in one would be a
+/// path to anywhere the app can write.
+fn staged_path(token: &str) -> Result<PathBuf, String> {
+    let dir = STAGE_DIR.get().ok_or("nothing has been staged yet")?;
+    if token.is_empty()
+        || token.len() > 64
+        || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err("that is not a staging token".into());
+    }
+    Ok(dir.join(token))
+}
+
+/// Read a staged file and clear it away.
+///
+/// Taken rather than read: the bytes were handed over for one call, and a
+/// token that could be spent twice would keep a copy of someone's document
+/// in the cache until the system decided otherwise.
+fn take_staged(token: &str) -> Result<Vec<u8>, String> {
+    let path = staged_path(token)?;
+    let size = std::fs::metadata(&path).map_err(|_| "those bytes are no longer here")?.len();
+    if size as usize > MOST_BYTES {
+        let _ = std::fs::remove_file(&path);
+        return Err(format!(
+            "that file is larger than {}, which is more than this phone can work on in one piece",
+            format_size(MOST_BYTES as u64)
+        ));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("those bytes could not be read: {e}"))?;
+    let _ = std::fs::remove_file(&path);
+    Ok(bytes)
+}
+
+/// Refuse an image too large to open, before anything tries to open it.
+///
+/// Only the header is read. Anything that is not a picture - a PDF, a font,
+/// a file the engine will reject for its own reasons - has no dimensions to
+/// find and passes straight through, which is what should happen: this is
+/// about memory, not about what the file is.
+fn within_reach(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    let reader = image::ImageReader::new(std::io::Cursor::new(&bytes));
+    let Ok(reader) = reader.with_guessed_format() else { return Ok(bytes) };
+    let Ok((width, height)) = reader.into_dimensions() else { return Ok(bytes) };
+
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > MOST_PIXELS {
+        return Err(format!(
+            "that picture is {width} by {height} - {:.0} megapixels, and about {} once it is              opened, which is more than this phone can hold. Choose it from inside Kitbox              rather than sharing it in, and it will be made smaller first.",
+            pixels as f64 / 1_000_000.0,
+            format_size(pixels * 4)
+        ));
+    }
+    Ok(bytes)
+}
 
 /// File bytes as they arrive from the interface.
 ///
@@ -96,6 +182,16 @@ impl<'de> Deserialize<'de> for Wire {
             }
 
             fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Wire, E> {
+                // Already here, handed over a piece at a time rather than in
+                // one message. Every command that takes bytes gets this for
+                // nothing, because every one of them takes them through here.
+                if let Some(token) = text.strip_prefix(STAGED) {
+                    return take_staged(token)
+                        .and_then(within_reach)
+                        .map(Wire)
+                        .map_err(serde::de::Error::custom);
+                }
+
                 // Refused in words rather than by dying. Decoding happens in
                 // one allocation, and a phone that cannot find the room kills
                 // the app without a message, which reads to the person as the
@@ -108,8 +204,9 @@ impl<'de> Deserialize<'de> for Wire {
                 }
                 base64::engine::general_purpose::STANDARD
                     .decode(text)
+                    .map_err(|e| serde::de::Error::custom(e.to_string()))
+                    .and_then(|bytes| within_reach(bytes).map_err(serde::de::Error::custom))
                     .map(Wire)
-                    .map_err(serde::de::Error::custom)
             }
 
             fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Wire, A::Error> {
@@ -3678,6 +3775,82 @@ async fn take_shell_run(state: State<'_, AppState>) -> Result<Option<ShellRun>, 
     take_incoming(&state.incoming)
 }
 
+/// Start handing a file over in pieces, and get back a name for it.
+///
+/// The page sends a file as base64 in one message, which is the cheapest
+/// thing that works and is fine for most of them: a form photograph is two
+/// megabytes. It stops being fine at the top of the range, where a webview
+/// holding the whole file, the whole base64 of it and the message besides is
+/// three copies of something already large, on a device that kills an app
+/// for asking.
+///
+/// So above a threshold the page slices the file instead and sends it a few
+/// megabytes at a time, and passes the token where the bytes would have
+/// gone. Nothing else changes: [`Wire`] resolves it, so every command that
+/// takes bytes already accepts one.
+#[tauri::command]
+async fn stage_begin() -> Result<String, String> {
+    let dir = STAGE_DIR.get().ok_or("there is nowhere to stage files")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
+
+    // Unique without a dependency: the clock, and a counter for the case of
+    // two calls inside one tick.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let count = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let token = format!("{now:x}-{count:x}");
+
+    std::fs::write(staged_path(&token)?, []).map_err(|e| format!("could not begin: {e}"))?;
+    Ok(token)
+}
+
+/// Append a piece, and say how much has arrived.
+///
+/// The piece is plain base64 rather than a [`Wire`], deliberately: a `Wire`
+/// is vetted as a whole file, and the first slice of a photograph carries a
+/// header that reads as one - a complete set of dimensions and no pixels -
+/// which would have the ceiling refuse the very uploads this exists to make
+/// possible.
+#[tauri::command]
+async fn stage_chunk(token: String, chunk: String) -> Result<u64, String> {
+    use std::io::Write as _;
+
+    let path = staged_path(&token)?;
+    let piece = base64::engine::general_purpose::STANDARD
+        .decode(chunk.as_bytes())
+        .map_err(|e| format!("that piece was not base64: {e}"))?;
+
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .map_err(|_| "that handover has already finished or been abandoned".to_string())?;
+    file.write_all(&piece).map_err(|e| format!("could not write a piece: {e}"))?;
+
+    let total = file.metadata().map(|m| m.len()).unwrap_or(0);
+    if total as usize > MOST_BYTES {
+        // Stopped here rather than at the end: the point of arriving in
+        // pieces is never to hold the whole thing, and a file that cannot be
+        // worked on should not be finished being copied first.
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        return Err(format!(
+            "that file is larger than {}, which is more than this phone can work on in one piece",
+            format_size(MOST_BYTES as u64)
+        ));
+    }
+    Ok(total)
+}
+
+/// Throw away a handover that will not be finished.
+#[tauri::command]
+async fn stage_abort(token: String) -> Result<(), String> {
+    let _ = std::fs::remove_file(staged_path(&token)?);
+    Ok(())
+}
+
 /// Which tool a launcher shortcut or the Quick Settings tile asked for.
 ///
 /// Taken rather than read, like a share: a shortcut opens one screen once,
@@ -5984,6 +6157,15 @@ pub fn run() {
             let incoming = cache_dir.join("incoming.json");
             let opening = cache_dir.join("opening");
 
+            // Pieces of a file that was being handed over when the app was
+            // last killed. They are bytes of somebody's document in a cache
+            // that nothing will come back for, so they go at startup rather
+            // than waiting for Android to decide it needs the room.
+            let staging = cache_dir.join("staging");
+            let _ = std::fs::remove_dir_all(&staging);
+            std::fs::create_dir_all(&staging)?;
+            let _ = STAGE_DIR.set(staging);
+
             app.manage(AppState {
                 store: Mutex::new(store),
                 output_dir,
@@ -6056,6 +6238,9 @@ pub fn run() {
             html_to_pdf,
             html_to_image,
             take_opening,
+            stage_begin,
+            stage_chunk,
+            stage_abort,
             ocr_pdf,
             remove_background,
             upscale_image,

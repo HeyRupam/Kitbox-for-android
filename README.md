@@ -154,6 +154,50 @@ Verified by breaking a screen on purpose in the running app — during render,
 where it matters, not in a click handler — then leaving it by the panel's own
 button and reopening it working.
 
+## Handing a file to the engine
+
+Every command takes bytes rather than a path, which is why the engine came
+over untouched — a `content://` URI never reaches it. What had to change is
+how those bytes travel, because the webview on a phone is given far less
+room than one on a desktop and is killed rather than slowed when it asks for
+too much.
+
+Three things, all at one choke point: `handOver` in `ui/src/lib/bridge.ts`,
+and `Wire` in the shell, which is the type every command's `bytes` field
+has.
+
+**Base64, not an array of numbers.** serde will happily build a `Vec<u8>`
+from a JSON array, and on Windows nobody notices. Measured here: a 12 MP
+photo is 6.15 MB and becomes 22.1 MB of decimal text — 3.59× the picture,
+alive three times over at once, as a JS number array, as the JSON, and as
+the `Vec` at the far end. The same bytes in base64 are 8.2 MB, 1.33×, and
+encode about four times faster. An array is still accepted, told apart by
+what arrives rather than by a flag, so a caller that was missed keeps
+working.
+
+**Above 4 MB, in slices.** The page asks for a token, sends the file a few
+megabytes at a time into the app's cache, and passes `staged:<token>` where
+the bytes would have gone. `Wire` resolves it, so every command accepts one
+without knowing: no request struct changed, which matters when there are
+forty-odd of them and a missed one is a tool that still swallows the file
+whole. A token is spent once and checked before use — it is a filename, and
+`..` in one would be a path to anywhere the app can write.
+
+**Two ceilings, because one cannot see the other.** 150 MB of file is
+refused outright. Past that there is a 24-megapixel limit, which the byte
+count is blind to: a 108 MP phone photograph is about 12 MB of JPEG and
+432 MB the instant anything opens it. Rather than refuse those, `handOver`
+reads the size out of the file's header — without decoding it — and has
+`createImageBitmap` decode straight to a smaller size, so the full picture
+never exists. Then it says so, in a line above the screen, because the
+photo Kitbox worked from is not the one you chose:
+
+> That photo is 25 megapixels, more than this phone can open at once, so
+> Kitbox is working from a 5855 x 4098 copy of it.
+
+The engine keeps the same ceiling and refuses past it, for everything that
+does not come through the interface — a share from Gallery, most obviously.
+
 ## Running it
 
 > The Windows shell is in `apps/desktop` and is **not built here**: it is left

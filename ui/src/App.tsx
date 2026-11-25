@@ -164,6 +164,29 @@ export function App() {
     [acceptFiles],
   );
 
+  // Something a screen could not have said for itself.
+  //
+  // Handing a file over happens inside `bridge`, below forty screens that
+  // each have their own result card and no place for a sentence about the
+  // file on the way in. The one case so far is a photograph too large to
+  // open, which Kitbox shrinks rather than refuses - and which it should
+  // obviously say, since the picture it worked from is not the one you
+  // chose. It clears itself; nothing here is an error.
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    const hear = (e: Event) => {
+      setNote(String((e as CustomEvent).detail ?? ""));
+      window.clearTimeout(hear.timer);
+      hear.timer = window.setTimeout(() => setNote(null), 9000);
+    };
+    hear.timer = 0 as unknown as number;
+    window.addEventListener("kitbox-note", hear);
+    return () => {
+      window.clearTimeout(hear.timer);
+      window.removeEventListener("kitbox-note", hear);
+    };
+  }, []);
+
   // A launcher shortcut or the Quick Settings tile: a tool to open, and no
   // files to open it with. The id is checked against the tiles before
   // anything happens - the activity is exported, so any app on the phone can
@@ -263,6 +286,30 @@ export function App() {
       )}
 
       <main className="grow col" style={{ minWidth: 0 }}>
+        {note && (
+          <button
+            type="button"
+            className="raised row"
+            onClick={() => setNote(null)}
+            style={{
+              alignItems: "flex-start",
+              gap: 10,
+              margin: "0 0 14px",
+              padding: "12px 14px",
+              borderRadius: 16,
+              border: "none",
+              textAlign: "left",
+              font: "inherit",
+              fontSize: 12.5,
+              lineHeight: 1.5,
+              color: "var(--text-subtle)",
+              cursor: "pointer",
+            }}
+          >
+            <Icon path={ICONS.warning} size={16} strokeWidth={2} />
+            <span style={{ flex: 1 }}>{note}</span>
+          </button>
+        )}
         {/*
           One screen breaking should cost you that screen, not the window. The
           rail sits outside this, so even a screen that cannot draw at all

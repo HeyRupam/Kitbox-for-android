@@ -111,6 +111,162 @@ function wire(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+/** Beyond this, a file is sliced rather than sent in one message. */
+const INLINE_MAX = 4 * 1000 * 1000;
+
+/** How much goes in each slice. */
+const CHUNK = 4 * 1000 * 1000;
+
+/**
+ * The most pixels to send, which is the engine's ceiling too.
+ *
+ * A decoded picture is four bytes a pixel whatever it weighed on disk: a
+ * 108 megapixel photograph is about 12 MB of JPEG and 432 MB once anything
+ * opens it. Rust refuses past this because it must; here it is avoided
+ * instead, by sending a smaller picture and saying so.
+ */
+const MOST_PIXELS = 24_000_000;
+
+/**
+ * A file, in a form the engine can be handed.
+ *
+ * Either base64 as before, or - past [INLINE_MAX] - the name of a handover
+ * that has already happened a slice at a time. Rust tells them apart, so
+ * every command takes either without knowing which it got.
+ *
+ * Slicing is not about speed. A webview holding the whole file, the whole
+ * base64 of it and the message besides is three copies of something already
+ * large, on a device that kills an app for asking; this way the most that
+ * exists at once is one slice.
+ */
+export async function handOver(file: File): Promise<string> {
+  const ready = await withinReach(file);
+
+  if (ready.size <= INLINE_MAX) {
+    return wire(new Uint8Array(await ready.arrayBuffer()));
+  }
+
+  const token = await invoke<string>("stage_begin", {});
+  try {
+    for (let at = 0; at < ready.size; at += CHUNK) {
+      const slice = new Uint8Array(await ready.slice(at, at + CHUNK).arrayBuffer());
+      await invoke<number>("stage_chunk", { token, chunk: wire(slice) });
+    }
+  } catch (e) {
+    // Leaving the pieces behind would be somebody's document sitting in a
+    // cache that nothing will come back for.
+    await invoke("stage_abort", { token }).catch(() => undefined);
+    throw e;
+  }
+  return `staged:${token}`;
+}
+
+/**
+ * The same picture, small enough to open, if it was not already.
+ *
+ * Anything that is not a picture, and any picture whose size cannot be read
+ * from its header, is passed along untouched - Rust has the same ceiling and
+ * will say so rather than fall over.
+ *
+ * The resize happens inside `createImageBitmap`, which is the point: given a
+ * target size it decodes at that size, so the full picture never exists.
+ * Reading the dimensions first is what makes that possible, and is why the
+ * header is parsed by hand rather than decoded for.
+ */
+async function withinReach(file: File): Promise<Blob> {
+  const size = await headerSize(file);
+  if (!size || size.width * size.height <= MOST_PIXELS) return file;
+
+  const scale = Math.sqrt(MOST_PIXELS / (size.width * size.height));
+  const width = Math.max(1, Math.floor(size.width * scale));
+  const height = Math.max(1, Math.floor(size.height * scale));
+
+  try {
+    const bitmap = await createImageBitmap(file, {
+      resizeWidth: width,
+      resizeHeight: height,
+      resizeQuality: "high",
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+
+    const type = file.type === "image/png" ? "image/png" : "image/jpeg";
+    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, type, 0.92));
+    canvas.width = 0;
+    canvas.height = 0;
+    if (!blob) return file;
+
+    announce(
+      `That photo is ${mp(size.width * size.height)} megapixels, more than this phone can ` +
+        `open at once, so Kitbox is working from a ${width} x ${height} copy of it.`,
+    );
+    return blob;
+  } catch {
+    // Out of memory, or a format the decoder would not resize. Rust still
+    // has the ceiling, and refusing there says more than guessing here.
+    return file;
+  }
+}
+
+const mp = (pixels: number) => (pixels / 1_000_000).toFixed(0);
+
+/**
+ * A picture's size, read from the first few kilobytes rather than decoded.
+ *
+ * PNG and JPEG only, which between them is every photograph a phone takes
+ * and nearly every screenshot. Anything else returns nothing and is left
+ * alone: guessing at a format is how a file that was fine gets mangled.
+ */
+async function headerSize(file: File): Promise<{ width: number; height: number } | null> {
+  if (!file.type.startsWith("image/")) return null;
+  const head = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
+  if (head.byteLength < 24) return null;
+
+  // PNG: an IHDR chunk, always first, always at the same offset.
+  if (head.getUint32(0) === 0x89504e47) {
+    return { width: head.getUint32(16), height: head.getUint32(20) };
+  }
+
+  // JPEG: walk the markers to the frame header, which carries the size.
+  if (head.getUint16(0) === 0xffd8) {
+    let at = 2;
+    while (at + 9 < head.byteLength) {
+      if (head.getUint8(at) !== 0xff) {
+        at++;
+        continue;
+      }
+      const marker = head.getUint8(at + 1);
+      // Every SOF except the four that are not frame headers at all.
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+        return { height: head.getUint16(at + 5), width: head.getUint16(at + 7) };
+      }
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        at += 2;
+        continue;
+      }
+      at += 2 + head.getUint16(at + 2);
+    }
+  }
+  return null;
+}
+
+/**
+ * Something the person should know, said once, in passing.
+ *
+ * An event rather than a return value because this happens inside a call
+ * that forty screens make and none of them has a place to put a sentence.
+ * `App` listens and shows it.
+ */
+function announce(note: string) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent("kitbox-note", { detail: note }));
+}
+
 export function isDesktop(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -137,17 +293,17 @@ export async function compress(file: File, req: Omit<CompressRequest, "bytes" | 
     rememberLocally(result);
     return result;
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<CompressResult>("compress_file", {
-    request: { ...req, bytes: wire(bytes), name: file.name },
+    request: { ...req, bytes: bytes, name: file.name },
   });
 }
 
 /** Read a PDF's byte breakdown without changing it. */
 export async function inspectPdf(file: File): Promise<PdfReport | null> {
   if (!isDesktop()) return null;
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<PdfReport>("inspect_pdf", { bytes: wire(bytes) });
+  const bytes = await handOver(file);
+  return invoke<PdfReport>("inspect_pdf", { bytes: bytes });
 }
 
 /**
@@ -269,37 +425,37 @@ function requireDesktop(what: string): never {
 
 export async function pdfPages(file: File): Promise<PageInfo[]> {
   if (!isDesktop()) requireDesktop("Page tools");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<PageInfo[]>("pdf_pages", { bytes: wire(bytes) });
+  const bytes = await handOver(file);
+  return invoke<PageInfo[]>("pdf_pages", { bytes: bytes });
 }
 
 /** Thumbnails as data URLs; null where the page isn't a single image. */
 export async function pdfPreviews(file: File, maxPx = 180): Promise<(string | null)[]> {
   if (!isDesktop()) return [];
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<(string | null)[]>("pdf_previews", { bytes: wire(bytes), maxPx });
+  const bytes = await handOver(file);
+  return invoke<(string | null)[]>("pdf_previews", { bytes: bytes, maxPx });
 }
 
 export async function applyPages(file: File, ops: PageOp[]): Promise<PageOpResult> {
   if (!isDesktop()) requireDesktop("Page tools");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<PageOpResult>("apply_pages", {
-    request: { bytes: wire(bytes), name: file.name, ops },
+    request: { bytes: bytes, name: file.name, ops },
   });
 }
 
 export async function splitPdf(file: File, mode: SplitMode): Promise<SplitPartResult[]> {
   if (!isDesktop()) requireDesktop("Split");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<SplitPartResult[]>("split_pdf", {
-    request: { bytes: wire(bytes), name: file.name, mode },
+    request: { bytes: bytes, name: file.name, mode },
   });
 }
 
 export async function mergePdfs(files: File[], name: string): Promise<PageOpResult> {
   if (!isDesktop()) requireDesktop("Merge");
   const payload = await Promise.all(
-    files.map(async (f) => ({ bytes: wire(new Uint8Array(await f.arrayBuffer())) })),
+    files.map(async (f) => ({ bytes: await handOver(f) })),
   );
   return invoke<PageOpResult>("merge_pdfs", { request: { files: payload, name } });
 }
@@ -311,7 +467,7 @@ export async function imagesToPdf(
 ): Promise<PageOpResult> {
   if (!isDesktop()) requireDesktop("Building a PDF");
   const images = await Promise.all(
-    files.map(async (f) => ({ bytes: wire(new Uint8Array(await f.arrayBuffer())) })),
+    files.map(async (f) => ({ bytes: await handOver(f) })),
   );
   return invoke<PageOpResult>("images_to_pdf", { request: { images, name, options } });
 }
@@ -322,8 +478,8 @@ export async function scanPreview(
   maxPx = 900,
 ): Promise<ScanPreview> {
   if (!isDesktop()) requireDesktop("Scanning a photograph");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<ScanPreview>("scan_preview", { bytes: wire(bytes), options, maxPx });
+  const bytes = await handOver(file);
+  return invoke<ScanPreview>("scan_preview", { bytes: bytes, options, maxPx });
 }
 
 export async function scanToPdf(
@@ -334,7 +490,7 @@ export async function scanToPdf(
 ): Promise<ScanResult> {
   if (!isDesktop()) requireDesktop("Scanning to PDF");
   const images = await Promise.all(
-    files.map(async (f) => ({ bytes: wire(new Uint8Array(await f.arrayBuffer())) })),
+    files.map(async (f) => ({ bytes: await handOver(f) })),
   );
   return invoke<ScanResult>("scan_to_pdf", { request: { images, name, options, pdf } });
 }
@@ -344,8 +500,8 @@ export async function signaturePreview(
   options: SignatureOptions,
 ): Promise<SignaturePreview> {
   if (!isDesktop()) requireDesktop("Cutting out a signature");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<SignaturePreview>("signature_preview", { bytes: wire(bytes), options });
+  const bytes = await handOver(file);
+  return invoke<SignaturePreview>("signature_preview", { bytes: bytes, options });
 }
 
 export async function saveSignature(
@@ -354,9 +510,9 @@ export async function saveSignature(
   options: SignatureOptions,
 ): Promise<TransformResult> {
   if (!isDesktop()) requireDesktop("Saving a signature");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<TransformResult>("save_signature", {
-    request: { bytes: wire(bytes), name, options },
+    request: { bytes: bytes, name, options },
   });
 }
 
@@ -366,10 +522,10 @@ export async function signPdf(
   options: SignOptions,
 ): Promise<SignResult> {
   if (!isDesktop()) requireDesktop("Signing a PDF");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<SignResult>("sign_pdf", {
     request: {
-      bytes: wire(bytes),
+      bytes: bytes,
       name: file.name,
       signature: wire(signaturePng),
       options,
@@ -387,23 +543,23 @@ export function bytesFromDataUrl(url: string): Uint8Array {
 
 export async function redactPdf(file: File, options: RedactOptions): Promise<RedactResult> {
   if (!isDesktop()) requireDesktop("Redacting");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<RedactResult>("redact_pdf", {
-    request: { bytes: wire(bytes), name: file.name, options },
+    request: { bytes: bytes, name: file.name, options },
   });
 }
 
 export async function formFields(file: File): Promise<FormField[]> {
   if (!isDesktop()) requireDesktop("Reading a form");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<FormField[]>("form_fields", { bytes: wire(bytes) });
+  const bytes = await handOver(file);
+  return invoke<FormField[]>("form_fields", { bytes: bytes });
 }
 
 export async function fillForm(file: File, options: FillOptions): Promise<FillResult> {
   if (!isDesktop()) requireDesktop("Filling a form");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<FillResult>("fill_form", {
-    request: { bytes: wire(bytes), name: file.name, options },
+    request: { bytes: bytes, name: file.name, options },
   });
 }
 
@@ -412,9 +568,9 @@ export async function annotatePdf(
   marks: Annotation[],
 ): Promise<AnnotateResult> {
   if (!isDesktop()) requireDesktop("Drawing on a page");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<AnnotateResult>("annotate_pdf", {
-    request: { bytes: wire(bytes), name: file.name, options: { marks } },
+    request: { bytes: bytes, name: file.name, options: { marks } },
   });
 }
 
@@ -470,9 +626,9 @@ export async function removeBackground(
   preview: boolean,
 ): Promise<CutoutResult> {
   if (!isDesktop()) requireDesktop("Removing a background");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<CutoutResult>("remove_background", {
-    request: { bytes: wire(bytes), name: file.name, options, preview },
+    request: { bytes: bytes, name: file.name, options, preview },
   });
 }
 
@@ -482,9 +638,9 @@ export async function ocrPdf(
   searchable: boolean,
 ): Promise<OcrResult> {
   if (!isDesktop()) requireDesktop("Reading a scan");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<OcrResult>("ocr_pdf", {
-    request: { bytes: wire(bytes), name: file.name, options, searchable },
+    request: { bytes: bytes, name: file.name, options, searchable },
   });
 }
 
@@ -493,9 +649,9 @@ export async function upscaleImage(
   options: UpscaleOptions,
 ): Promise<UpscaleResult> {
   if (!isDesktop()) requireDesktop("Upscaling");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<UpscaleResult>("upscale_image", {
-    request: { bytes: wire(bytes), name: file.name, options },
+    request: { bytes: bytes, name: file.name, options },
   });
 }
 
@@ -511,9 +667,9 @@ export async function blurFaces(
   preview: boolean,
 ): Promise<FacesResult> {
   if (!isDesktop()) requireDesktop("Covering faces");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<FacesResult>("blur_faces", {
-    request: { bytes: wire(bytes), name: file.name, options, preview },
+    request: { bytes: bytes, name: file.name, options, preview },
   });
 }
 
@@ -524,9 +680,9 @@ export async function adjustImage(
   maxPx = 1100,
 ): Promise<AdjustResult> {
   if (!isDesktop()) requireDesktop("Adjusting a photo");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<AdjustResult>("adjust_image", {
-    request: { bytes: wire(bytes), name: file.name, options, preview, maxPx },
+    request: { bytes: bytes, name: file.name, options, preview, maxPx },
   });
 }
 
@@ -538,10 +694,10 @@ export async function pdfToArchive(
   author?: string,
 ): Promise<ArchiveResult> {
   if (!isDesktop()) requireDesktop("Preparing for archiving");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<ArchiveResult>("pdf_to_archive", {
     request: {
-      bytes: wire(bytes),
+      bytes: bytes,
       name: file.name,
       part,
       title: title || null,
@@ -557,9 +713,9 @@ export async function makeMeme(
   preview: boolean,
 ): Promise<MemeResult> {
   if (!isDesktop()) requireDesktop("Captioning a picture");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<MemeResult>("make_meme", {
-    request: { bytes: wire(bytes), name: file.name, options, preview },
+    request: { bytes: bytes, name: file.name, options, preview },
   });
 }
 
@@ -582,7 +738,7 @@ export async function makeMeme(
  */
 export async function rerunRecipe(hash: string, file: File): Promise<RerunResult> {
   if (!isDesktop()) requireDesktop("Running a past job again");
-  const bytes = wire(new Uint8Array(await file.arrayBuffer()));
+  const bytes = await handOver(file);
   return invoke<RerunResult>("rerun_recipe", {
     request: { hash, name: file.name, bytes },
   });
@@ -645,7 +801,7 @@ export async function runRecipe(chain: Chain, files: File[]): Promise<RecipeRun>
   const payload = await Promise.all(
     files.map(async (f) => ({
       name: f.name,
-      bytes: wire(new Uint8Array(await f.arrayBuffer())),
+      bytes: await handOver(f),
     })),
   );
   return invoke<RecipeRun>("run_recipe", { request: { chain, files: payload } });
@@ -788,13 +944,13 @@ export async function deletePreset(id: string): Promise<LoadedPresets> {
 
 export async function checkPreset(file: File, preset: Preset): Promise<PresetReport> {
   if (!isDesktop()) requireDesktop("Checking a file against a preset");
-  const bytes = wire(new Uint8Array(await file.arrayBuffer()));
+  const bytes = await handOver(file);
   return invoke<PresetReport>("check_preset", { request: { bytes, preset } });
 }
 
 export async function fixForPreset(file: File, preset: Preset): Promise<PresetFixResult> {
   if (!isDesktop()) requireDesktop("Fixing a file for a form");
-  const bytes = wire(new Uint8Array(await file.arrayBuffer()));
+  const bytes = await handOver(file);
   return invoke<PresetFixResult>("fix_preset", {
     request: { bytes, name: file.name, preset },
   });
@@ -809,7 +965,7 @@ export async function runBatch(
   await invoke("batch_start", { op, names: files.map((f) => f.name) });
   try {
     for (const [index, file] of files.entries()) {
-      const bytes = wire(new Uint8Array(await file.arrayBuffer()));
+      const bytes = await handOver(file);
       const step = await invoke<BatchStep>("batch_item", { name: file.name, bytes });
       onStep(step, index, files.length);
       // Stopped. The rest would only be sent across to be handed straight
@@ -837,9 +993,9 @@ export async function pdfToImages(
   quality = 88,
 ): Promise<ExportedPageResult[]> {
   if (!isDesktop()) requireDesktop("Exporting pages");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<ExportedPageResult[]>("pdf_to_images", {
-    request: { bytes: wire(bytes), name: file.name, maxPx, quality },
+    request: { bytes: bytes, name: file.name, maxPx, quality },
   });
 }
 
@@ -849,32 +1005,32 @@ export async function transformImage(
   options: TransformOptions,
 ): Promise<TransformResult> {
   if (!isDesktop()) requireDesktop("Image tools");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<TransformResult>("transform_image", {
-    request: { bytes: wire(bytes), name: file.name, op, options },
+    request: { bytes: bytes, name: file.name, op, options },
   });
 }
 
 /** Read a PDF's protection without changing it. */
 export async function pdfSecurity(file: File): Promise<SecurityInfo | null> {
   if (!isDesktop()) return null;
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<SecurityInfo>("pdf_security", { bytes: wire(bytes) });
+  const bytes = await handOver(file);
+  return invoke<SecurityInfo>("pdf_security", { bytes: bytes });
 }
 
 export async function protectPdf(file: File, settings: Protection): Promise<SecurityResult> {
   if (!isDesktop()) requireDesktop("Protecting a PDF");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<SecurityResult>("protect_pdf", {
-    request: { bytes: wire(bytes), name: file.name, settings },
+    request: { bytes: bytes, name: file.name, settings },
   });
 }
 
 export async function unlockPdf(file: File, password: string | null): Promise<SecurityResult> {
   if (!isDesktop()) requireDesktop("Unlocking a PDF");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<SecurityResult>("unlock_pdf", {
-    request: { bytes: wire(bytes), name: file.name, password },
+    request: { bytes: bytes, name: file.name, password },
   });
 }
 
@@ -884,9 +1040,9 @@ export async function watermarkPdf(
   options: WatermarkOptions,
 ): Promise<WatermarkResult> {
   if (!isDesktop()) requireDesktop("Watermarking");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<WatermarkResult>("watermark_pdf", {
-    request: { bytes: wire(bytes), name: file.name, pages, options },
+    request: { bytes: bytes, name: file.name, pages, options },
   });
 }
 
@@ -896,9 +1052,9 @@ export async function numberPages(
   options: PageNumberOptions,
 ): Promise<NumberResult> {
   if (!isDesktop()) requireDesktop("Page numbers");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<NumberResult>("number_pages", {
-    request: { bytes: wire(bytes), name: file.name, pages, options },
+    request: { bytes: bytes, name: file.name, pages, options },
   });
 }
 
@@ -908,9 +1064,9 @@ export async function cropPdf(
   spec: CropSpec,
 ): Promise<CropResult> {
   if (!isDesktop()) requireDesktop("Cropping a PDF");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<CropResult>("crop_pdf", {
-    request: { bytes: wire(bytes), name: file.name, pages, spec },
+    request: { bytes: bytes, name: file.name, pages, spec },
   });
 }
 
@@ -920,17 +1076,17 @@ export async function watermarkImage(
   options: ImageWatermarkOptions,
 ): Promise<TransformResult> {
   if (!isDesktop()) requireDesktop("Watermarking");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<TransformResult>("watermark_image", {
-    request: { bytes: wire(bytes), name: file.name, mark, options },
+    request: { bytes: bytes, name: file.name, mark, options },
   });
 }
 
 export async function repairPdf(file: File, check: boolean): Promise<RepairResult> {
   if (!isDesktop()) requireDesktop("Repairing a PDF");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<RepairResult>("repair_pdf", {
-    request: { bytes: wire(bytes), name: file.name, check },
+    request: { bytes: bytes, name: file.name, check },
   });
 }
 
@@ -939,9 +1095,9 @@ export async function pdfToMarkdown(
   options: MarkdownOptions,
 ): Promise<MarkdownResult> {
   if (!isDesktop()) requireDesktop("Reading a PDF");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await handOver(file);
   return invoke<MarkdownResult>("pdf_to_markdown", {
-    request: { bytes: wire(bytes), name: file.name, options },
+    request: { bytes: bytes, name: file.name, options },
   });
 }
 
@@ -951,13 +1107,13 @@ export async function comparePdfs(
   name: string,
 ): Promise<CompareResult> {
   if (!isDesktop()) requireDesktop("Comparing PDFs");
-  const [a, b] = await Promise.all([before.arrayBuffer(), after.arrayBuffer()]);
+  // One at a time rather than both at once: this is the one call that holds
+  // two whole documents, and the whole point of handing them over in pieces
+  // is that the second one does not have to wait in memory for the first.
+  const a = await handOver(before);
+  const b = await handOver(after);
   const result = await invoke<CompareResult>("compare_pdfs", {
-    request: {
-      before: wire(new Uint8Array(a)),
-      after: wire(new Uint8Array(b)),
-      name,
-    },
+    request: { before: a, after: b, name },
   });
   // The engine returns a list; the screen shows one line of context.
   return { ...result, note: result.notes.join(" ") || undefined };
