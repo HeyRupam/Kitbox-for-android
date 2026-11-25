@@ -493,6 +493,166 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 /*
+ * The tile inside that grid.
+ *
+ * The grid was taught to go three across on a phone. The tile was not: it
+ * kept the desktop's row — 18px of padding on each side, a 52px icon and a
+ * 16px gap. That is 104px of a 108px column at 412px wide, and 104 of 91 at
+ * 360px. "Compress PDF" came out as "Com PDF", the description underneath
+ * broke one word per line, and every tile stood 180px tall.
+ *
+ * So the phone tile stacks — icon over name, centred — and hides the
+ * description, which is what the Android board draws and all a 91px column
+ * can hold. The description stays in the markup: the desktop shows it, and
+ * a screen reader reads it either way.
+ *
+ * It lives here rather than inline because an inline style cannot be
+ * overridden by a media query, which is the whole reason the tile missed
+ * the phone pass the grid passed.
+ */
+.tile-tool {
+  border-radius: var(--r-tile);
+  padding: 12px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* Grid rows stretch to their tallest tile; centre so a one-line name in a
+     row with a two-line one doesn't sit against the top with a gap below. */
+  justify-content: center;
+  gap: 8px;
+  min-height: 112px;
+  text-align: center;
+}
+
+.tile-icon {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+}
+
+/* The Icon component writes width/height attributes; CSS outranks those. */
+.tile-icon > svg {
+  width: 21px;
+  height: 21px;
+}
+
+.tile-words {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  width: 100%;
+}
+
+.tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tile-name {
+  font-weight: 600;
+  font-size: 11.5px;
+  line-height: 1.25;
+  /*
+   * Three columns at 360px leave 79px for words, and "background" wants 58
+   * of them — so the names fit, but only just. `anywhere` is the promise
+   * that a longer one added later breaks instead of widening the column.
+   */
+  overflow-wrap: anywhere;
+}
+
+.tile-desc {
+  display: none;
+}
+
+@media (min-width: 840px) {
+  .tile-tool {
+    padding: 18px;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 16px;
+    min-height: 86px;
+    text-align: left;
+  }
+
+  .tile-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 16px;
+  }
+
+  .tile-icon > svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .tile-words {
+    align-items: flex-start;
+    width: auto;
+  }
+
+  .tile-head {
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .tile-name {
+    font-size: 15px;
+  }
+
+  .tile-desc {
+    display: block;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--text-subtle);
+  }
+}
+
+/*
+ * A compact icon button.
+ *
+ * Small enough on a desktop to tuck inside a field or a card footer, a full
+ * 44px target on a phone. Both sizes were inline — 26px in the page
+ * reorderer, 32px on the password reveal — so the blanket `min-height: 44px`
+ * below gave them the height and could not touch the width, and they came
+ * out 26×44 and 32×44: tall enough to hit, too narrow to.
+ */
+.icon-btn-xs,
+.icon-btn-sm {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.icon-btn-xs {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}
+
+.icon-btn-sm {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+
+@media (max-width: 839px) {
+  .icon-btn-xs,
+  .icon-btn-sm {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+  }
+}
+
+/*
  * Stop a narrow screen from compressing its own content.
  *
  * Flex items shrink by default, and on a desktop that is invisible because
@@ -573,7 +733,13 @@ input[type="range"]::-webkit-slider-thumb {
     height: 44px;
   }
 
+  /*
+   * `flex: 0 0 auto` because the height took and the width did not: these
+   * sit in `.row` labels, where a flex item shrinks past whatever width it
+   * was given, and the box came out 16×22.
+   */
   input[type="checkbox"] {
+    flex: 0 0 auto;
     width: 22px;
     height: 22px;
   }

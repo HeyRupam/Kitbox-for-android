@@ -77,7 +77,9 @@ export function Home({
             What are we fixing today?
           </h1>
           <p style={{ fontSize: 15, color: "var(--text-subtle)" }}>
-            Pick a tool, or drop files and choose after.
+            {phone
+              ? "Pick a tool, or choose files and decide after."
+              : "Pick a tool, or drop files and choose after."}
           </p>
         </div>
 
@@ -108,12 +110,16 @@ export function Home({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <span
-            className="raised-sm"
-            style={{ fontSize: 11, fontWeight: 600, padding: "4px 8px", borderRadius: 8 }}
-          >
-            Ctrl K
-          </span>
+          {/* There is no keyboard to press it on, and the badge was eating
+              a third of a 412px search field to say so. */}
+          {!phone && (
+            <span
+              className="raised-sm"
+              style={{ fontSize: 11, fontWeight: 600, padding: "4px 8px", borderRadius: 8 }}
+            >
+              Ctrl K
+            </span>
+          )}
         </label>
       </header>
 
@@ -196,8 +202,18 @@ export function Home({
               <Icon path={ICONS.upload} size={26} color="var(--accent)" strokeWidth={2} />
             </div>
             <div className="col" style={{ gap: 4 }}>
+              {/*
+                Nothing can be dropped into an Android app from a file
+                manager, and the picker cannot take a folder — so on a phone
+                the card names what the button under it actually does. The
+                drop handlers stay for the desktop, where they work.
+              */}
               <span className="display" style={{ fontSize: 19, fontWeight: 600 }}>
-                {dragging ? "Drop them here" : "Drop images, PDFs or folders"}
+                {dragging
+                  ? "Drop them here"
+                  : phone
+                    ? "Start with a photo or PDF"
+                    : "Drop images, PDFs or folders"}
               </span>
               <span style={{ fontSize: 13, color: "var(--text-subtle)" }}>
                 JPG · PNG · WEBP · HEIC · GIF · BMP · TIFF · PDF
@@ -302,34 +318,15 @@ function ToolGrid({
           <button
             key={t.id}
             type="button"
-            className="raised tile"
+            className="raised tile tile-tool"
             onClick={() => onOpen(t.id)}
-            style={{
-              borderRadius: "var(--r-tile)",
-              padding: 18,
-              display: "flex",
-              alignItems: "center",
-              gap: 16,
-              minHeight: 86,
-              textAlign: "left",
-            }}
           >
-            <span
-              className="pressed"
-              style={{
-                flex: "0 0 auto",
-                width: 52,
-                height: 52,
-                borderRadius: 16,
-                display: "grid",
-                placeItems: "center",
-              }}
-            >
+            <span className="pressed tile-icon">
               <Icon path={t.icon} size={24} color="var(--accent)" />
             </span>
-            <span className="col" style={{ gap: 3, minWidth: 0 }}>
-              <span className="row" style={{ gap: 8 }}>
-                <span style={{ fontWeight: 600, fontSize: 15 }}>{t.name}</span>
+            <span className="tile-words">
+              <span className="tile-head">
+                <span className="tile-name">{t.name}</span>
                 {t.status === "soon" && (
                   <span
                     className="pressed"
@@ -347,9 +344,7 @@ function ToolGrid({
                   </span>
                 )}
               </span>
-              <span style={{ fontSize: 12.5, lineHeight: 1.4, color: "var(--text-subtle)" }}>
-                {t.desc}
-              </span>
+              <span className="tile-desc">{t.desc}</span>
             </span>
           </button>
         ))}

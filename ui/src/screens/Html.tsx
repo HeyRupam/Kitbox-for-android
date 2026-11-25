@@ -426,4 +426,11 @@ const inputStyle: React.CSSProperties = {
   color: "var(--text)",
   fontSize: 14,
   width: "100%",
+  /*
+   * These sit in a plain `.pressed` box rather than a `.field`, so the
+   * stylesheet's 44px floor for a field's input never reached them and the
+   * address bar came out 16px tall — on the one screen whose whole job is
+   * typing a URL. The textarea below is taller than this and unaffected.
+   */
+  minHeight: 44,
 };

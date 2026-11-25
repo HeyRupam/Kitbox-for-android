@@ -377,8 +377,7 @@ function Password({
           aria-label={reveal ? "Hide passwords" : "Show passwords"}
           aria-pressed={reveal}
           onClick={() => onReveal(!reveal)}
-          className="raised-sm"
-          style={{ width: 32, height: 32, borderRadius: 9, display: "grid", placeItems: "center" }}
+          className="raised-sm icon-btn-sm"
         >
           <Icon
             path={

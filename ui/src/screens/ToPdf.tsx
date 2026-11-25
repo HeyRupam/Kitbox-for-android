@@ -141,7 +141,20 @@ export function ToPdf({
                     <span className="truncate" style={{ fontSize: 12, fontWeight: 600 }}>
                       {i + 1}. {f.name}
                     </span>
-                    <div className="row" style={{ gap: 6, justifyContent: "space-between" }}>
+                    {/*
+                      Three 44px targets and their gaps come to 140px, and a
+                      card in this grid is 149px wide inside its padding on a
+                      phone — so the size and the buttons stop sharing a line.
+                    */}
+                    <div
+                      className="row"
+                      style={{
+                        gap: 6,
+                        rowGap: 8,
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
+                      }}
+                    >
                       <span style={{ fontSize: 11, color: "var(--text-subtle)" }}>
                         {formatSize(f.size)}
                       </span>
@@ -352,8 +365,7 @@ function Tiny({ label, onClick, path }: { label: string; onClick: () => void; pa
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="raised-sm"
-      style={{ width: 26, height: 26, borderRadius: 8, display: "grid", placeItems: "center" }}
+      className="raised-sm icon-btn-xs"
     >
       <Icon path={path} size={12} strokeWidth={2} />
     </button>
