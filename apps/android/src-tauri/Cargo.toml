@@ -24,6 +24,10 @@ image.workspace = true
 mt-core.workspace = true
 mt-store.workspace = true
 base64 = "0.22"
+# Already in the lock file by way of rustls, so this costs nothing to compile.
+# SHA-256 rather than the blake3 the store uses, because three of the five
+# model hashes are published upstream and they are published as SHA-256.
+sha2 = "0.10"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 tempfile = "3"
 tauri-plugin-dialog = "2.7.3"

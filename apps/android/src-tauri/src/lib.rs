@@ -735,7 +735,24 @@ struct AnnotateResponse {
 /// Stated in one place so the screen, the consent prompt and the download all
 /// agree about what is being fetched.
 /// One downloadable file: where it goes, where it comes from, how big it is.
-type ModelFile = (&'static str, &'static str, u64);
+/// Name, source, size in bytes, and the SHA-256 the finished file must have.
+///
+/// Where those hashes come from, because it is not the same answer for all
+/// five and the difference matters:
+///
+/// * `ultraface-320.onnx` and `realesrgan-x4.onnx` are upstream's own. The
+///   git-LFS pointer in `onnx/models` and the HuggingFace API both publish a
+///   SHA-256, and these are copied from them. The 70 MB one has never been
+///   downloaded here; the hash did not need it to be.
+/// * The two ocrs models were hashed from a download, and that download was
+///   proved to be what S3 serves: its MD5 matches the ETag S3 publishes for
+///   each object. So the bytes behind these hashes are S3's bytes, even
+///   though S3 does not publish a SHA-256 to copy.
+/// * `u2netp.onnx` has nothing. The GitHub release asset carries no digest,
+///   so this hash says only "the file this project downloaded and tested",
+///   which pins it from here on but is not a promise from the people who
+///   published it. Worth replacing if they ever publish one.
+type ModelFile = (&'static str, &'static str, u64, &'static str);
 
 /// A tool's models, named so one download screen can serve every tool that
 /// needs one.
@@ -758,11 +775,13 @@ const MODEL_SETS: [ModelSet; 4] = [
                 "text-detection.onnx",
                 "https://ocrs-models.s3-accelerate.amazonaws.com/text-detection.onnx",
                 2_499_479,
+                "a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe",
             ),
             (
                 "text-recognition.onnx",
                 "https://ocrs-models.s3-accelerate.amazonaws.com/text-recognition.onnx",
                 9_713_177,
+                "86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5",
             ),
         ],
     },
@@ -775,6 +794,9 @@ const MODEL_SETS: [ModelSet; 4] = [
             "u2netp.onnx",
             "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx",
             4_574_861,
+            // The one hash here with nothing upstream to check it against:
+            // the release asset carries no digest. See MODEL_HASHES below.
+            "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
         )],
     },
     ModelSet {
@@ -785,6 +807,8 @@ const MODEL_SETS: [ModelSet; 4] = [
             "ultraface-320.onnx",
             "https://github.com/onnx/models/raw/main/validated/vision/body_analysis/ultraface/models/version-RFB-320.onnx",
             1_270_727,
+            // Upstream's own: the git-LFS pointer in onnx/models is this.
+            "34cd7e60aeff28744c657de7a3dc64e872d506741de66987f3426f2b79f88017",
         )],
     },
     ModelSet {
@@ -796,6 +820,9 @@ const MODEL_SETS: [ModelSet; 4] = [
             "realesrgan-x4.onnx",
             "https://huggingface.co/baker76/upscale-models/resolve/main/RealESRGAN_x4.onnx",
             69_879_921,
+            // Upstream's own, from the HuggingFace API. This file has never
+            // been downloaded here; the hash did not need it to be.
+            "909822456dd538797406b4c181b9ad4b8eed7bd8778f4819bde52e507b7c6142",
         )],
     },
 ];
@@ -1745,12 +1772,12 @@ fn model_dir(state: &AppState) -> PathBuf {
 async fn models_ready(state: State<'_, AppState>, set: String) -> Result<ModelStatus, String> {
     let set = model_set(&set)?;
     let dir = model_dir(&state);
-    let ready = set.files.iter().all(|(name, _, _)| dir.join(name).exists());
+    let ready = set.files.iter().all(|(name, _, _, _)| dir.join(name).exists());
     Ok(ModelStatus {
         ready,
-        bytes: set.files.iter().map(|(_, _, size)| size).sum(),
+        bytes: set.files.iter().map(|(_, _, size, _)| size).sum(),
         folder: dir.display().to_string(),
-        sources: set.files.iter().map(|(_, url, _)| url.to_string()).collect(),
+        sources: set.files.iter().map(|(_, url, _, _)| url.to_string()).collect(),
     })
 }
 
@@ -1766,12 +1793,12 @@ async fn fetch_models(state: State<'_, AppState>, set: String) -> Result<ModelSt
     let dir = model_dir(&state);
     std::fs::create_dir_all(&dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
 
-    for (name, url, expected) in chosen.files {
+    for (name, url, expected, sha) in chosen.files {
         let path = dir.join(name);
         if path.exists() {
             continue;
         }
-        fetch_one(name, url, *expected, &path)?;
+        fetch_one(name, url, *expected, sha, &path)?;
     }
 
     models_ready(state, set).await
@@ -1791,7 +1818,13 @@ const ATTEMPTS: u32 = 4;
 /// model is 70 MB, and holding that as a `Vec` beside everything else the app
 /// has open is the kind of thing Android kills a process for. Streaming also
 /// makes the resume honest, because what is on disk is exactly what arrived.
-fn fetch_one(name: &str, url: &str, expected: u64, path: &Path) -> Result<(), String> {
+fn fetch_one(
+    name: &str,
+    url: &str,
+    expected: u64,
+    expected_sha: &str,
+    path: &Path,
+) -> Result<(), String> {
     use std::io::Seek;
 
     // Beside the target rather than at it, so an interrupted download never
@@ -1840,9 +1873,27 @@ fn fetch_one(name: &str, url: &str, expected: u64, path: &Path) -> Result<(), St
             Ok(_) => {
                 let now = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
                 if now == expected {
-                    break;
+                    // The right length is not the right file. Resuming trusts
+                    // that what is already on disk is a prefix of what is
+                    // being fetched, and a partial that is wrong at a byte it
+                    // already holds survives a length check happily.
+                    match sha256_of(&partial) {
+                        Ok(got) if got == expected_sha => break,
+                        Ok(got) => {
+                            // Start the next attempt from nothing: whatever
+                            // is there cannot be built on.
+                            let _ = std::fs::remove_file(&partial);
+                            format!(
+                                "{name} downloaded as {expected} bytes but hashed to {} \
+                                 instead of {expected_sha}, so it was discarded",
+                                &got[..16]
+                            )
+                        }
+                        Err(e) => e,
+                    }
+                } else {
+                    format!("{name} stopped at {now} of {expected} bytes")
                 }
-                format!("{name} stopped at {now} of {expected} bytes")
             }
             Err(e) => e,
         };
@@ -1855,14 +1906,42 @@ fn fetch_one(name: &str, url: &str, expected: u64, path: &Path) -> Result<(), St
         }
     }
 
-    // The size the catalogue says it should be. A truncated model fails later
-    // in a confusing way, so it is caught here instead.
+    // Nothing is renamed into place until it is the file the catalogue names.
+    // A wrong model fails later in a confusing way - somewhere inside an ONNX
+    // runtime, in a sentence about tensors - so it is caught here instead.
     let got = std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);
     if got != expected {
         return Err(format!("{name} came back as {got} bytes instead of {expected}"));
     }
+    let sha = sha256_of(&partial)?;
+    if sha != expected_sha {
+        let _ = std::fs::remove_file(&partial);
+        return Err(format!("{name} is not the file it should be, so it was not kept"));
+    }
     std::fs::rename(&partial, path).map_err(|e| format!("could not save {name}: {e}"))?;
     Ok(())
+}
+
+/// SHA-256 of a file, read in chunks.
+///
+/// In chunks because the largest model here is 70 MB and this runs on a
+/// phone: reading it into memory to hash it would undo the point of
+/// streaming it to disk in the first place.
+fn sha256_of(path: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+
+    let mut file = std::fs::File::open(path).map_err(|e| format!("could not read it back: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        let read = std::io::Read::read(&mut file, &mut buffer)
+            .map_err(|e| format!("could not read it back: {e}"))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// What the connection would cost to use.
@@ -1918,7 +1997,7 @@ async fn ocr_pdf(state: State<'_, AppState>, request: OcrRequest) -> Result<OcrR
     let dir = model_dir(&state);
 
     let mut bytes = Vec::new();
-    for (name, _, _) in model_set("ocr")?.files {
+    for (name, _, _, _) in model_set("ocr")?.files {
         bytes.push(
             std::fs::read(dir.join(name))
                 .map_err(|_| "the OCR models aren't downloaded yet".to_string())?,
@@ -1990,7 +2069,7 @@ async fn remove_background(
 ) -> Result<CutoutResponse, String> {
     let started = Instant::now();
     let dir = model_dir(&state);
-    let (name, _, _) = model_set("cutout")?.files[0];
+    let (name, _, _, _) = model_set("cutout")?.files[0];
     let model = mt_core::engine::image::CutoutModel::load(
         std::fs::read(dir.join(name))
             .map_err(|_| "the background-removal model isn't downloaded yet".to_string())?,
@@ -2062,7 +2141,7 @@ async fn upscale_image(
     // nothing downloaded, and reading 70 MB to do it would be absurd.
     let model = if request.options.method == mt_core::engine::image::UpscaleMethod::Reconstruct {
         let dir = model_dir(&state);
-        let (name, _, _) = model_set("upscale")?.files[0];
+        let (name, _, _, _) = model_set("upscale")?.files[0];
         Some(
             mt_core::engine::image::UpscaleModel::load(
                 std::fs::read(dir.join(name))
@@ -2123,7 +2202,7 @@ async fn blur_faces(
 ) -> Result<FacesResponse, String> {
     let started = Instant::now();
     let dir = model_dir(&state);
-    let (name, _, _) = model_set("faces")?.files[0];
+    let (name, _, _, _) = model_set("faces")?.files[0];
     let model = mt_core::engine::image::FaceModel::load(
         std::fs::read(dir.join(name))
             .map_err(|_| "the face-detection model isn't downloaded yet".to_string())?,
