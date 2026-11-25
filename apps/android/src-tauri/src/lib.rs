@@ -2328,18 +2328,162 @@ async fn adjust_image(
 
 /// The machine's own sRGB profile, for the archival output intent.
 ///
-/// Read from the system rather than shipped: every Windows install has one,
-/// it is the user's own file, and `mt-core` reads nothing from disk by rule.
-/// Where there isn't one, that becomes a reported blocker instead of a guess.
+/// Built here rather than found.
+///
+/// The Windows shell reads the one every Windows install already has, at a
+/// fixed path under System32. Android has no such file: there is no directory
+/// of ICC profiles on a phone, and the colour management it does have is not
+/// exposed as profile bytes. So a PDF/A came out of here with no output
+/// intent, which is not a crash - the engine reports `profileFound: false`
+/// and the screen says so - but it is a less conformant file than the same
+/// job produces on a desktop, for a reason the person cannot act on.
+///
+/// Shipping a profile file would mean shipping somebody's copyrighted binary
+/// and reasoning about its licence. Building one means neither: sRGB's
+/// primaries and transfer curve are published in IEC 61966-2-1, and the bytes
+/// below are those numbers in the layout ICC.1:2001-04 specifies. Nothing
+/// here is copied from a profile; the structure is the standard's and the
+/// values are the standard's.
+///
+/// Version 2 rather than 4 on purpose. PDF/A-1b wants a profile an ICC v2
+/// reader can use, and this app offers A-1b as well as A-2b, so one v2
+/// profile serves both where a v4 one would only serve the later part.
 fn system_srgb_profile() -> Option<Vec<u8>> {
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    let path = PathBuf::from(root)
-        .join("System32")
-        .join("spool")
-        .join("drivers")
-        .join("color")
-        .join("sRGB Color Space Profile.icm");
-    std::fs::read(path).ok()
+    Some(srgb_v2_profile())
+}
+
+/// s15Fixed16Number: the fixed-point format ICC uses for XYZ and gammas.
+fn s15(value: f64) -> [u8; 4] {
+    ((value * 65536.0).round() as i32).to_be_bytes()
+}
+
+/// An ICC v2 matrix/TRC display profile describing sRGB.
+fn srgb_v2_profile() -> Vec<u8> {
+    fn xyz_tag(x: f64, y: f64, z: f64) -> Vec<u8> {
+        let mut t = b"XYZ \0\0\0\0".to_vec();
+        t.extend_from_slice(&s15(x));
+        t.extend_from_slice(&s15(y));
+        t.extend_from_slice(&s15(z));
+        t
+    }
+
+    // The sRGB transfer curve, sampled. A `curv` table rather than a single
+    // gamma because sRGB's curve is not a pure power function: it is linear
+    // near black and a 2.4 power with an offset above that, and calling it
+    // "gamma 2.2" is the approximation this exists to avoid.
+    fn trc_tag() -> Vec<u8> {
+        const POINTS: usize = 1024;
+        let mut t = b"curv\0\0\0\0".to_vec();
+        t.extend_from_slice(&(POINTS as u32).to_be_bytes());
+        for i in 0..POINTS {
+            let e = i as f64 / (POINTS - 1) as f64;
+            let linear = if e <= 0.040_448_236_277_108_3 {
+                e / 12.92
+            } else {
+                ((e + 0.055) / 1.055).powf(2.4)
+            };
+            let v = (linear * 65535.0).round().clamp(0.0, 65535.0) as u16;
+            t.extend_from_slice(&v.to_be_bytes());
+        }
+        t
+    }
+
+    // textDescriptionType, which is what v2 uses for `desc`.
+    fn desc_tag(text: &str) -> Vec<u8> {
+        let ascii = format!("{text}\0");
+        let mut t = b"desc\0\0\0\0".to_vec();
+        t.extend_from_slice(&(ascii.len() as u32).to_be_bytes());
+        t.extend_from_slice(ascii.as_bytes());
+        t.extend_from_slice(&[0u8; 4]); // unicode language code
+        t.extend_from_slice(&[0u8; 4]); // unicode count
+        t.extend_from_slice(&[0u8; 2]); // scriptcode code
+        t.push(0); // scriptcode count
+        t.extend_from_slice(&[0u8; 67]); // scriptcode, fixed width
+        t
+    }
+
+    fn text_tag(text: &str) -> Vec<u8> {
+        let mut t = b"text\0\0\0\0".to_vec();
+        t.extend_from_slice(text.as_bytes());
+        t.push(0);
+        t
+    }
+
+    let trc = trc_tag();
+    // The three channels share one curve, as real sRGB profiles do: the tag
+    // table may point three signatures at one run of bytes.
+    let tags: Vec<(&[u8; 4], Vec<u8>)> = vec![
+        (b"desc", desc_tag("sRGB IEC61966-2.1")),
+        (b"wtpt", xyz_tag(0.964_20, 1.0, 0.824_91)),
+        (b"rXYZ", xyz_tag(0.436_07, 0.222_49, 0.013_92)),
+        (b"gXYZ", xyz_tag(0.385_15, 0.716_87, 0.097_08)),
+        (b"bXYZ", xyz_tag(0.143_07, 0.060_61, 0.714_10)),
+        (b"rTRC", trc.clone()),
+        (b"gTRC", trc.clone()),
+        (b"bTRC", trc),
+        (b"cprt", text_tag("Built from IEC 61966-2-1; no profile was copied.")),
+    ];
+
+    // Lay the tag data out first, so the table can point at it. Identical
+    // runs are stored once and pointed at three times, which is what keeps
+    // the three transfer curves from tripling the size.
+    let table_len = 4 + tags.len() * 12;
+    let mut body: Vec<u8> = Vec::new();
+    let mut entries: Vec<(&[u8; 4], u32, u32)> = Vec::new();
+    for (sig, data) in &tags {
+        let at = body
+            .windows(data.len())
+            .position(|w| w == data.as_slice())
+            .filter(|start| start % 4 == 0);
+        let offset = match at {
+            Some(found) => found,
+            None => {
+                let start = body.len();
+                body.extend_from_slice(data);
+                while body.len() % 4 != 0 {
+                    body.push(0);
+                }
+                start
+            }
+        };
+        entries.push((sig, (128 + table_len + offset) as u32, data.len() as u32));
+    }
+
+    let total = 128 + table_len + body.len();
+    let mut out = Vec::with_capacity(total);
+
+    // --- header, 128 bytes ---
+    out.extend_from_slice(&(total as u32).to_be_bytes());
+    out.extend_from_slice(&[0u8; 4]); // preferred CMM: none
+    out.extend_from_slice(&[0x02, 0x10, 0x00, 0x00]); // version 2.1
+    out.extend_from_slice(b"mntr"); // display device
+    out.extend_from_slice(b"RGB "); // data colour space
+    out.extend_from_slice(b"XYZ "); // profile connection space
+    out.extend_from_slice(&[0u8; 12]); // created: left empty, so builds match
+    out.extend_from_slice(b"acsp"); // the signature that says this is one
+    out.extend_from_slice(&[0u8; 4]); // platform
+    out.extend_from_slice(&[0u8; 4]); // flags
+    out.extend_from_slice(&[0u8; 4]); // device manufacturer
+    out.extend_from_slice(&[0u8; 4]); // device model
+    out.extend_from_slice(&[0u8; 8]); // device attributes
+    out.extend_from_slice(&[0u8; 4]); // rendering intent: perceptual
+    out.extend_from_slice(&s15(0.964_20)); // PCS illuminant, which ICC fixes
+    out.extend_from_slice(&s15(1.0)); // at D50 and nowhere else
+    out.extend_from_slice(&s15(0.824_91));
+    out.extend_from_slice(&[0u8; 4]); // creator
+    out.extend_from_slice(&[0u8; 16]); // profile id: not computed
+    out.extend_from_slice(&[0u8; 28]); // reserved
+
+    // --- tag table ---
+    out.extend_from_slice(&(tags.len() as u32).to_be_bytes());
+    for (sig, offset, size) in &entries {
+        out.extend_from_slice(*sig);
+        out.extend_from_slice(&offset.to_be_bytes());
+        out.extend_from_slice(&size.to_be_bytes());
+    }
+
+    out.extend_from_slice(&body);
+    out
 }
 
 #[tauri::command]
@@ -5258,4 +5402,83 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("Kitbox could not start");
+}
+
+#[cfg(test)]
+mod icc_tests {
+    use super::srgb_v2_profile;
+
+    /// The parts of an ICC profile a reader looks at before anything else.
+    ///
+    /// These bytes were checked once against littlecms, which parsed the
+    /// profile, called it a v2.1 matrix/TRC display profile, and converted
+    /// with it: mid grey came out at L* 53.7 and pure red at L* 54, a* 81,
+    /// b* 70, which are sRGB's published values and could not come out right
+    /// if the primaries or the curve were wrong. This test cannot repeat
+    /// that - there is no ICC parser in the tree - so it guards the structure
+    /// instead, which is what a hand-assembled profile is likely to break.
+    #[test]
+    fn the_profile_is_shaped_like_a_profile() {
+        let p = srgb_v2_profile();
+
+        assert_eq!(
+            u32::from_be_bytes(p[0..4].try_into().unwrap()) as usize,
+            p.len(),
+            "the size in the header must be the real size"
+        );
+        assert_eq!(&p[36..40], b"acsp", "the signature that says this is a profile");
+        assert_eq!(&p[8..12], &[0x02, 0x10, 0x00, 0x00], "version 2.1, for PDF/A-1b");
+        assert_eq!(&p[12..16], b"mntr");
+        assert_eq!(&p[16..20], b"RGB ");
+        assert_eq!(&p[20..24], b"XYZ ");
+
+        let count = u32::from_be_bytes(p[128..132].try_into().unwrap()) as usize;
+        assert_eq!(count, 9, "desc, wtpt, three primaries, three curves, cprt");
+
+        let mut seen = Vec::new();
+        for i in 0..count {
+            let at = 132 + i * 12;
+            let sig = &p[at..at + 4];
+            let offset = u32::from_be_bytes(p[at + 4..at + 8].try_into().unwrap()) as usize;
+            let size = u32::from_be_bytes(p[at + 8..at + 12].try_into().unwrap()) as usize;
+            assert!(offset % 4 == 0, "every tag starts on a four-byte boundary");
+            assert!(offset + size <= p.len(), "a tag points past the end");
+            seen.push((sig.to_vec(), offset));
+        }
+
+        let tags: Vec<&[u8]> = seen.iter().map(|(s, _)| s.as_slice()).collect();
+        for wanted in
+            [&b"desc"[..], b"wtpt", b"rXYZ", b"gXYZ", b"bXYZ", b"rTRC", b"gTRC", b"bTRC", b"cprt"]
+        {
+            assert!(tags.contains(&wanted), "missing {}", String::from_utf8_lossy(wanted));
+        }
+
+        // The three curves are one run of bytes pointed at three times. If
+        // that ever stops being true the profile still works, but it grows by
+        // four kilobytes, so it is worth noticing.
+        let curve_offsets: Vec<usize> =
+            seen.iter().filter(|(sig, _)| sig.ends_with(b"TRC")).map(|(_, at)| *at).collect();
+        assert_eq!(curve_offsets[0], curve_offsets[1]);
+        assert_eq!(curve_offsets[1], curve_offsets[2]);
+
+        // The curve itself: 1024 points, running the whole range.
+        let at = curve_offsets[0];
+        assert_eq!(&p[at..at + 4], b"curv");
+        let points = u32::from_be_bytes(p[at + 8..at + 12].try_into().unwrap()) as usize;
+        assert_eq!(points, 1024);
+        let first = u16::from_be_bytes(p[at + 12..at + 14].try_into().unwrap());
+        let last_at = at + 12 + (points - 1) * 2;
+        let last = u16::from_be_bytes(p[last_at..last_at + 2].try_into().unwrap());
+        assert_eq!(first, 0, "black stays black");
+        assert_eq!(last, 65535, "white stays white");
+    }
+
+    /// Two builds of the same binary should produce the same bytes, which is
+    /// why the creation date in the header is left empty rather than filled
+    /// in with the time the profile happened to be built.
+    #[test]
+    fn the_profile_does_not_change_between_calls() {
+        assert_eq!(srgb_v2_profile(), srgb_v2_profile());
+        assert_eq!(&srgb_v2_profile()[24..36], &[0u8; 12]);
+    }
 }
