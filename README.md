@@ -12,11 +12,13 @@ already on it, and the usual answer is to upload it to a website and hope.
 
 ## Where this came from
 
-This is a port of **Kitbox for Windows**, cloned at commit `873005f` with its
-history intact. The engine, the store, the command line and the whole React
-interface arrived finished and tested; what changed is the shell around them
-and the shape of the screens. [PROVENANCE.md](PROVENANCE.md) says how to ask
-git exactly what the port has touched.
+This is a port of
+[**Kitbox for Windows**](https://github.com/HeyRupam/Kitbox-for-windows),
+cloned at commit `873005f` with its history intact. The engine, the store,
+the command line and the whole React interface arrived finished and tested;
+what changed is the shell around them and the shape of the screens.
+[PROVENANCE.md](PROVENANCE.md) says how to ask git exactly what the port has
+touched.
 
 Most of this document describes the engine, which is the same on both. Where
 a section describes something only the Windows app has, it says so.
