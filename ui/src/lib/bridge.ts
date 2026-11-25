@@ -9,6 +9,9 @@
 
 import { compressInBrowser } from "./browserEngine";
 import type {
+  HtmlSource,
+  HtmlResult,
+  HtmlPageSetup,
   CompressRequest,
   CompressResult,
   ExportedPageResult,
@@ -424,6 +427,14 @@ export async function modelsReady(set: ModelSet): Promise<ModelStatus> {
 export async function fetchModels(set: ModelSet): Promise<ModelStatus> {
   if (!isDesktop()) requireDesktop("Downloading models");
   return invoke<ModelStatus>("fetch_models", { set });
+}
+
+export async function htmlToPdf(
+  source: HtmlSource,
+  name: string,
+  setup: HtmlPageSetup,
+): Promise<HtmlResult> {
+  return invoke<HtmlResult>("html_to_pdf", { request: { source, name, setup } });
 }
 
 /**

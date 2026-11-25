@@ -97,7 +97,7 @@ export const TOOLS: Tool[] = [
   t("pdf-scan", "pdf", "pdf-organize", "Scan to PDF", "Straighten and clean a photo", ICON.scan, "ready"),
 
   t("pdf-from-jpg", "pdf", "pdf-convert-to", "JPG to PDF", "Images into one document", ICON.tojpg, "ready"),
-  t("pdf-from-html", "pdf", "pdf-convert-to", "HTML to PDF", "A web page, saved", ICON.html, "soon"),
+  t("pdf-from-html", "pdf", "pdf-convert-to", "HTML to PDF", "A web page, saved", ICON.html, "ready"),
 
   t("pdf-to-jpg", "pdf", "pdf-convert-from", "PDF to JPG", "Every page as an image", ICON.pdfToJpg, "ready"),
   t("pdf-to-markdown", "pdf", "pdf-convert-from", "PDF to Markdown", "Text and structure out", ICON.markdown, "ready"),

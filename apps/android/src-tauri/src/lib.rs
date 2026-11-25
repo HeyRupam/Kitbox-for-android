@@ -1944,6 +1944,272 @@ fn sha256_of(path: &Path) -> Result<String, String> {
     Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Where a page comes from.
+///
+/// The same three the Windows shell takes, so one screen serves both. `File`
+/// is accepted and refused with a sentence: a phone hands an app a content
+/// URI rather than a path, and the screen reads a chosen file's text and
+/// sends it as `Html` instead.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+enum HtmlSource {
+    Html(String),
+    File(String),
+    Url(String),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PageSetup {
+    /// a4, letter, legal.
+    size: String,
+    landscape: bool,
+    /// Inches, all four edges.
+    margin: f64,
+    backgrounds: bool,
+    /// 0.1-2.0.
+    scale: f64,
+    header_and_footer: bool,
+    settle_ms: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HtmlRequest {
+    source: HtmlSource,
+    name: String,
+    setup: PageSetup,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HtmlResponse {
+    output_path: String,
+    pages: u32,
+    source: String,
+    size: u64,
+    warnings: Vec<String>,
+    note: String,
+}
+
+/// Page sizes in mils, which is what Android's print attributes speak.
+fn page_size_mils(size: &str) -> (i32, i32) {
+    match size.to_ascii_lowercase().as_str() {
+        "letter" => (8_500, 11_000),
+        "legal" => (8_500, 14_000),
+        // A4 is 210x297mm, which is this to the nearest mil.
+        _ => (8_268, 11_693),
+    }
+}
+
+/// Render a web page, or markup of your own, to a PDF.
+///
+/// The one tool that cannot live in `mt-core`: laying out HTML means a
+/// browser engine, and there is one in the app already. Android's is reached
+/// through the print framework rather than a print-to-PDF call, so this goes
+/// out to Kotlin.
+#[tauri::command]
+async fn html_to_pdf(
+    state: State<'_, AppState>,
+    request: HtmlRequest,
+) -> Result<HtmlResponse, String> {
+    let started = Instant::now();
+
+    let (html, url, described) = match &request.source {
+        HtmlSource::Html(markup) => (Some(markup.clone()), None, "your markup".to_string()),
+        HtmlSource::Url(address) => {
+            // The only part of Kitbox that fetches anything for a document.
+            if !address.starts_with("http://") && !address.starts_with("https://") {
+                return Err("a web address has to start with http:// or https://".into());
+            }
+            (None, Some(address.clone()), address.clone())
+        }
+        HtmlSource::File(path) => {
+            // Named rather than shrugged at, so the message says which
+            // file it could not open as well as why.
+            return Err(format!(
+                "{path} cannot be opened from here: Android hands an app a content \
+                 URI rather than a path. Open the file and send its text instead."
+            ));
+        }
+    };
+    let mut warnings = Vec::new();
+    warnings.push(
+        "Long pages are split by height alone, so a line sitting on a page boundary is \
+         cut by it rather than moved down."
+            .to_string(),
+    );
+    if request.setup.header_and_footer {
+        warnings.push(
+            "Android's renderer cannot put the title and address in the margins, so that was \
+             left off. The Windows version does it."
+                .to_string(),
+        );
+    }
+    if (request.setup.scale - 1.0).abs() > f64::EPSILON {
+        warnings.push(
+            "Scale here changes the page's layout zoom rather than scaling the finished \
+             sheet, so it is close to the Windows result rather than the same."
+                .to_string(),
+        );
+    }
+
+    let (width, height) = page_size_mils(&request.setup.size);
+    let margin = (request.setup.margin.clamp(0.0, 2.0) * 1000.0).round() as i32;
+    let scale = (request.setup.scale.clamp(0.1, 2.0) * 100.0).round() as i32;
+
+    let rendered = print_to_pdf(
+        html.as_deref(),
+        url.as_deref(),
+        width,
+        height,
+        margin,
+        request.setup.landscape,
+        request.setup.backgrounds,
+        scale,
+        request.setup.settle_ms,
+    )?;
+
+    let bytes = std::fs::read(&rendered)
+        .map_err(|e| format!("the rendered page could not be read back: {e}"))?;
+    let _ = std::fs::remove_file(&rendered);
+
+    let pages = mt_core::engine::pdf::page_summaries(&bytes).map(|p| p.len() as u32).unwrap_or(0);
+
+    let path = write_output(&state, &request.name, "pdf", &bytes)?;
+    let _ = remember(
+        &state,
+        Recorded {
+            tool: "html-to-pdf",
+            recipe: serde_json::json!({
+                "tool": "html-to-pdf",
+                "source": described,
+                "setup": { "size": request.setup.size, "landscape": request.setup.landscape },
+            }),
+            inputs: Vec::new(),
+            outputs: vec![(path.clone(), bytes.as_slice())],
+            summary: format!("{described} -> {pages} page{}", if pages == 1 { "" } else { "s" }),
+            duration_ms: started.elapsed().as_millis() as i64,
+        },
+    );
+
+    Ok(HtmlResponse {
+        output_path: path.to_string_lossy().into_owned(),
+        pages,
+        source: described,
+        size: bytes.len() as u64,
+        warnings,
+        note: "Each page is a picture of the page rather than text you can select or \
+               search. Android will not let an app drive its print pipeline directly, so \
+               the page is painted rather than printed; the Windows version makes real text."
+            .to_string(),
+    })
+}
+
+/// The message from a pending Java exception, if there is one.
+///
+/// `threw` only reports that something went wrong and logs it, which is the
+/// right amount for a share sheet that either opened or did not. Rendering a
+/// page fails in ways worth repeating to the person - an address that would
+/// not load, a render that ran out of time - so this keeps the sentence.
+///
+/// The exception is cleared before anything else is called on it: JNI calls
+/// made while one is pending are undefined.
+#[cfg(target_os = "android")]
+fn thrown_message(env: &mut jni::JNIEnv<'_>) -> Option<String> {
+    if !env.exception_check().unwrap_or(false) {
+        return None;
+    }
+    let throwable = env.exception_occurred().ok()?;
+    let _ = env.exception_describe();
+    let _ = env.exception_clear();
+
+    let message = env
+        .call_method(&throwable, "getMessage", "()Ljava/lang/String;", &[])
+        .ok()
+        .and_then(|v| v.l().ok())?;
+    if message.is_null() {
+        return Some("the page could not be rendered".to_string());
+    }
+    env.get_string(&jni::objects::JString::from(message)).ok().map(|s| s.into())
+}
+
+/// Hand the page to Kotlin, which drives the print adapter.
+#[cfg(target_os = "android")]
+#[allow(clippy::too_many_arguments)]
+fn print_to_pdf(
+    html: Option<&str>,
+    url: Option<&str>,
+    width: i32,
+    height: i32,
+    margin: i32,
+    landscape: bool,
+    backgrounds: bool,
+    scale: i32,
+    settle_ms: u64,
+) -> Result<String, String> {
+    use jni::objects::{JObject, JValue};
+
+    let ctx = ndk_context::android_context();
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }
+        .map_err(|e| format!("no Java VM: {e}"))?;
+    let mut env = vm.attach_current_thread().map_err(|e| format!("no JNI thread: {e}"))?;
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    let class = kotlin_class(&mut env, &context, "com.kitbox.android.Printing")?;
+
+    let j_html = match html {
+        Some(text) => env.new_string(text).map_err(|e| e.to_string())?.into(),
+        None => JObject::null(),
+    };
+    let j_url = match url {
+        Some(text) => env.new_string(text).map_err(|e| e.to_string())?.into(),
+        None => JObject::null(),
+    };
+
+    let called = env.call_static_method(
+        &class,
+        "toPdf",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;IIIZZIJ)\
+         Ljava/lang/String;",
+        &[
+            JValue::Object(&context),
+            JValue::Object(&j_html),
+            JValue::Object(&j_url),
+            JValue::Int(width),
+            JValue::Int(height),
+            JValue::Int(margin),
+            JValue::Bool(u8::from(landscape)),
+            JValue::Bool(u8::from(backgrounds)),
+            JValue::Int(scale),
+            JValue::Long(settle_ms as i64),
+        ],
+    );
+
+    if let Some(message) = thrown_message(&mut env) {
+        return Err(message);
+    }
+    let got = called.and_then(|v| v.l()).map_err(|e| e.to_string())?;
+    let path: String =
+        env.get_string(&jni::objects::JString::from(got)).map_err(|e| e.to_string())?.into();
+    Ok(path)
+}
+
+#[cfg(not(target_os = "android"))]
+#[allow(clippy::too_many_arguments)]
+fn print_to_pdf(
+    _html: Option<&str>,
+    _url: Option<&str>,
+    _width: i32,
+    _height: i32,
+    _margin: i32,
+    _landscape: bool,
+    _backgrounds: bool,
+    _scale: i32,
+    _settle_ms: u64,
+) -> Result<String, String> {
+    Err("rendering a page needs Android's print framework".into())
+}
+
 /// What the connection would cost to use.
 ///
 /// Seventy megabytes is nothing over wifi and a real amount of somebody's
@@ -5357,6 +5623,7 @@ pub fn run() {
             models_ready,
             fetch_models,
             network_cost,
+            html_to_pdf,
             ocr_pdf,
             remove_background,
             upscale_image,

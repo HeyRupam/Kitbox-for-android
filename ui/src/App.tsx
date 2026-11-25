@@ -5,6 +5,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { BottomNav } from "./components/BottomNav";
 import { Home } from "./screens/Home";
 import { Compress } from "./screens/Compress";
+import { Html } from "./screens/Html";
 import { Pages } from "./screens/Pages";
 import { Merge } from "./screens/Merge";
 import { ToPdf } from "./screens/ToPdf";
@@ -388,6 +389,8 @@ export function App() {
         {screen.name === "tool" && tool && tool.id === "pdf-merge" && (
           <Merge files={files} onFiles={setFiles} onBack={goHome} />
         )}
+
+        {screen.name === "tool" && tool && tool.id === "pdf-from-html" && <Html onBack={goHome} />}
 
         {screen.name === "tool" && tool && !BUILT.includes(tool.id) && (
           <NotBuiltYet name={tool.name} onBack={goHome} />
