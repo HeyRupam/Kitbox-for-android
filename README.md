@@ -559,9 +559,11 @@ recipe that compresses twice, and one with no steps at all.
 ### What a step can need
 
 A watermark step needs a font, and the engine reads no files, so the shell
-supplies one. If there is no usable font the recipe **refuses** rather than
-skipping the step — a file that looks right and is missing its stamp is worse
-than an error.
+supplies one. The rule was that a recipe with no usable font **refuses**
+rather than skipping the step, because a file that looks right and is missing
+its stamp is worse than an error. Since the shell started carrying a face of
+its own that refusal can no longer happen on a phone; the branch stays
+because the rule is the right one, not because it is reachable.
 
 A PDF can only be compressed here, so a recipe with picture steps in it turns a
 document away by name instead of failing halfway through.
@@ -1125,9 +1127,29 @@ alternative arrangement puts the top line on a white band *above* the picture
 instead of over it, growing the canvas rather than covering anything, and the
 colours reverse there so the words don't disappear into the white.
 
-The font comes from the machine, as every font in this crate does: `mt-core`
-opens no files. Impact is what this look is made of and is on every Windows
-install, with heavier faces as fallbacks.
+The font does **not** come from the machine, which is the one place this port
+departs from the engine's rule that the shell supplies the bytes.
+
+Impact is what this look is made of, and no Android device has it. Nor is
+there anything heavy to fall back on. Bold is an axis inside
+`Roboto-Regular.ttf` now rather than a file of its own, so a lookup for
+`Roboto-Black.ttf`, `RobotoCondensed-Bold.ttf` or `Roboto-Bold.ttf` finds
+nothing, and `DroidSans-Bold.ttf` is an 18-byte symlink onto that same
+*regular* face. Measured on API 36: all three heavy names missing, the lookup
+landing on `RobotoStatic-Regular.ttf`, and captions rendering in a regular
+weight — legible, correctly outlined, and thin.
+
+So the shell carries Space Grotesk Bold in the binary, 32 KB, and captions
+use it on every phone. It is the face the app already sets its headings in,
+so the lettering now matches the rest of Kitbox rather than whatever the
+handset happened to ship. SIL Open Font License 1.1; the licence sits beside
+the file in `apps/android/src-tauri/fonts/`, and a test fails if it is ever
+removed.
+
+Image watermarks still prefer the phone's own face, because a watermark is
+meant to sit quietly on someone's document and the system text is what looks
+least pasted on — with the bundled face underneath it, so a ROM stripped of
+`/system/fonts` cannot turn "watermark this" into an error.
 
 ## Archiving
 

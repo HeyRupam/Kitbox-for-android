@@ -3232,38 +3232,33 @@ async fn pdf_to_archive(
     })
 }
 
-/// The heaviest face on this machine, for captions.
+/// Space Grotesk Bold, 32 KB, carried in the binary.
 ///
-/// Impact is what this look is made of, and no Android device has it. Nor,
-/// on a current one, is there any true heavy sans at a name worth relying on:
-/// `DroidSans-Bold.ttf` is still there, but it is a symlink onto the same
-/// variable font as `Roboto-Regular.ttf`, so asking for it by name gets a
-/// regular weight wearing a bold filename. The heavy names below are kept
-/// because some makers' builds do ship them; the regular ones underneath are
-/// what will actually be read on most phones.
+/// The app already sets its own headings in this face — it is what the
+/// `.display` class draws with — so the captions are now in the same type as
+/// the rest of Kitbox rather than in whatever the phone happened to have.
 ///
-/// Captions will therefore be lighter here than on Windows. They still read
-/// as captions: the look is mostly the thick black outline `meme.rs` spreads
-/// around the letters, which works at any weight, rather than the weight
-/// itself. Saying so in a comment rather than quietly shipping a difference
-/// nobody mentioned.
+/// SIL Open Font License 1.1. The licence travels beside the file in
+/// `fonts/LICENSE-SpaceGrotesk.txt`, which is what the OFL asks for, and
+/// `the_bundled_face_keeps_its_licence` fails if that file goes missing.
+const BUNDLED_DISPLAY_FONT: &[u8] = include_bytes!("../fonts/SpaceGrotesk-Bold.ttf");
+
+/// A heavy face for captions. Always this one.
+///
+/// Impact is what this look is made of, and no Android device has it. Nor is
+/// there any true heavy sans to fall back on: asking for `Roboto-Black.ttf`,
+/// `RobotoCondensed-Bold.ttf` or `Roboto-Bold.ttf` gets nothing on a current
+/// phone, because bold is an axis inside `Roboto-Regular.ttf` now rather than
+/// a file of its own, and `DroidSans-Bold.ttf` is an 18-byte symlink onto
+/// that same regular face. Measured on API 36: all three heavy names missing,
+/// and the lookup landing on `RobotoStatic-Regular.ttf` — captions rendered
+/// in a regular weight, legible but thin.
+///
+/// So the face is carried rather than looked for. It costs 32 KB and buys
+/// the same captions on every phone, which for a tool whose whole output is
+/// the lettering is worth more than matching the host.
 fn caption_font() -> Result<Vec<u8>, String> {
-    const CANDIDATES: &[&str] = &[
-        r"C:\Windows\Fonts\impact.ttf",
-        r"C:\Windows\Fonts\arialbd.ttf",
-        r"C:\Windows\Fonts\seguibl.ttf",
-        r"C:\Windows\Fonts\arial.ttf",
-        "/system/fonts/Roboto-Black.ttf",
-        "/system/fonts/RobotoCondensed-Bold.ttf",
-        "/system/fonts/Roboto-Bold.ttf",
-        "/system/fonts/RobotoStatic-Regular.ttf",
-        "/system/fonts/Roboto-Regular.ttf",
-        "/system/fonts/NotoSans-Regular.ttf",
-    ];
-    CANDIDATES
-        .iter()
-        .find_map(|path| std::fs::read(path).ok())
-        .ok_or_else(|| "no font was found on this machine to write captions with".to_string())
+    Ok(BUNDLED_DISPLAY_FONT.to_vec())
 }
 
 #[tauri::command]
@@ -4508,17 +4503,27 @@ struct ImageWatermarkRequest {
     options: mt_core::engine::image::ImageWatermarkOptions,
 }
 
-/// Read the first font this machine actually has.
+/// Read the first font this machine actually has, or the one we brought.
 ///
 /// `mt-core` keeps the candidate list but never opens a file, so the reading
 /// happens here, where knowing what kind of machine this is belongs.
+///
+/// The phone's own face is preferred: a watermark is meant to sit quietly on
+/// someone's document, and the text a phone draws everything else in is the
+/// one that looks least like it was pasted on. `RobotoStatic-Regular.ttf` is
+/// the first candidate and is present on a stock build.
+///
+/// `BUNDLED_DISPLAY_FONT` is underneath it rather than instead of it, so a
+/// ROM stripped of `/system/fonts` cannot turn "watermark this" into an
+/// error. That was the plan's "bundled fallback in assets"; it had not been
+/// built, and until now this function could genuinely fail.
 fn system_font() -> Result<Vec<u8>, String> {
     for path in mt_core::engine::image::watermark::FONT_CANDIDATES {
         if let Ok(bytes) = std::fs::read(path) {
             return Ok(bytes);
         }
     }
-    Err("no usable font was found on this machine — use a logo instead of text".into())
+    Ok(BUNDLED_DISPLAY_FONT.to_vec())
 }
 
 #[tauri::command]
@@ -6286,6 +6291,72 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("Kitbox could not start");
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::{caption_font, BUNDLED_DISPLAY_FONT};
+
+    fn flat_png(w: u32, h: u32) -> Vec<u8> {
+        let mut rgb = image::RgbImage::new(w, h);
+        for p in rgb.pixels_mut() {
+            *p = image::Rgb([128, 128, 128]);
+        }
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgb8(rgb)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    /// Not "the bytes are 32 KB and start with the right magic number", which
+    /// a truncated or wrongly unwrapped file would also pass. Draw with it.
+    ///
+    /// The whole reason this face is in the binary is that a caption came out
+    /// thin, and before that the worry was that it might come out blank. A
+    /// font the rasteriser cannot read produces a picture with nothing on it
+    /// and no error at all, so the test counts what landed on the picture.
+    #[test]
+    fn the_bundled_face_actually_draws() {
+        let picture = flat_png(800, 600);
+        let options = mt_core::engine::image::MemeOptions {
+            top: "TOP".into(),
+            bottom: "BOTTOM".into(),
+            ..Default::default()
+        };
+        let (image, _) = mt_core::engine::image::meme(&picture, BUNDLED_DISPLAY_FONT, &options)
+            .expect("the bundled face is readable");
+
+        let rgb = image.to_rgb8();
+        let ink = rgb
+            .pixels()
+            .filter(|p| p.0.iter().any(|&c| c.abs_diff(128) > 10))
+            .count();
+        assert!(
+            ink > 2_000,
+            "only {ink} pixels differ from the background — the captions did not draw"
+        );
+    }
+
+    /// Captions do not consult the phone, so this holds on every device and
+    /// in CI, where `/system/fonts` does not exist at all.
+    #[test]
+    fn captions_never_depend_on_what_the_phone_has() {
+        assert_eq!(caption_font().unwrap(), BUNDLED_DISPLAY_FONT);
+    }
+
+    /// The OFL lets Kitbox ship this face as long as the licence ships with
+    /// it. Deleting the file would be a licence breach that nothing else in
+    /// the build would notice.
+    #[test]
+    fn the_bundled_face_keeps_its_licence() {
+        let licence = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("fonts/LICENSE-SpaceGrotesk.txt");
+        let text = std::fs::read_to_string(&licence)
+            .unwrap_or_else(|e| panic!("{}: {e}", licence.display()));
+        assert!(text.contains("SIL Open Font License"), "wrong licence text");
+        assert!(text.contains("Space Grotesk"), "licence names another font");
+    }
 }
 
 #[cfg(test)]
