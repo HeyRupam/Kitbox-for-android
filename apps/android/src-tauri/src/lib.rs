@@ -5354,7 +5354,9 @@ mod tests {
     fn a_built_app_embeds_its_frontend_rather_than_asking_for_a_dev_server() {
         assert!(
             !cfg!(dev),
-            "this build points the window at the dev server. Build with the              custom-protocol feature (it is on by default) or use `npm run app:build`."
+            "this build points the window at the dev server. Build with the \
+             custom-protocol feature (it is on by default), which is what \
+             `tools\\android-build.ps1` does."
         );
     }
 
@@ -6328,10 +6330,7 @@ mod font_tests {
             .expect("the bundled face is readable");
 
         let rgb = image.to_rgb8();
-        let ink = rgb
-            .pixels()
-            .filter(|p| p.0.iter().any(|&c| c.abs_diff(128) > 10))
-            .count();
+        let ink = rgb.pixels().filter(|p| p.0.iter().any(|&c| c.abs_diff(128) > 10)).count();
         assert!(
             ink > 2_000,
             "only {ink} pixels differ from the background — the captions did not draw"
@@ -6350,8 +6349,8 @@ mod font_tests {
     /// the build would notice.
     #[test]
     fn the_bundled_face_keeps_its_licence() {
-        let licence = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("fonts/LICENSE-SpaceGrotesk.txt");
+        let licence =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/LICENSE-SpaceGrotesk.txt");
         let text = std::fs::read_to_string(&licence)
             .unwrap_or_else(|e| panic!("{}: {e}", licence.display()));
         assert!(text.contains("SIL Open Font License"), "wrong licence text");

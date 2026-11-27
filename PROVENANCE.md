@@ -37,10 +37,21 @@ this is how you find out.
 
 ## What was removed, and when
 
-`apps/desktop/` is Windows-only — WebView2 COM, the registry, global
-shortcuts, folder watching. It stays in the tree until `apps/android/` exists
-and has taken what it needs from it, then it is deleted in its own commit, so
-the history shows the move rather than a gap.
+`apps/desktop/` was Windows-only — WebView2 COM, the registry, global
+shortcuts, folder watching. It stayed in the tree until `apps/android/`
+existed and had taken what it needed from it, and was then deleted in its own
+commit, so the history shows the move rather than a gap:
+
+```powershell
+# the Windows shell as it stood when this repo was taken
+git show 873005f:apps/desktop/src-tauri/src/lib.rs
+
+# everything that was in it
+git ls-tree -r --name-only 873005f -- apps/desktop
+```
+
+It is still built and shipped from the Windows repository, which is where it
+belongs and where it is still the reference for how a screen should look.
 
 ## The things that did not survive the port
 

@@ -7,21 +7,6 @@ members = [
   "apps/android/src-tauri",
 ]
 
-# The Windows shell came along with the clone and is not built here.
-#
-# It declares `[lib] name = "kitbox_lib"`, and so does the Android shell,
-# because Tauri's generated Gradle project loads the library by that name.
-# Two crates in one workspace writing the same file means the second link
-# finds the first one still open: `LNK1104: cannot open file kitbox_lib.dll`,
-# whichever of them loses the race. So `cargo test --workspace` could not
-# finish, and neither could CI.
-#
-# Excluding rather than renaming, because building it here would be wrong
-# even if it linked: `generate_context!` would bake this repo's phone-shaped
-# interface into a Windows app. The frozen repo next door is the one that
-# ships it, and is still the reference for how a screen should look.
-exclude = ["apps/desktop/src-tauri"]
-
 [workspace.package]
 version = "0.1.0"
 edition = "2021"

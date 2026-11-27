@@ -200,11 +200,10 @@ does not come through the interface — a share from Gallery, most obviously.
 
 ## Running it
 
-> The Windows shell is in `apps/desktop` and is **not built here**: it is left
-> in the tree as a reference for how a screen used to look. It is excluded
-> from the workspace, because it declares the same library name as the Android
-> shell and the two overwrite each other's output. Build it from the Windows
-> repository instead.
+> The Windows shell arrived with the clone and has been deleted — it built
+> nothing here and declared the same library name as the Android shell, so
+> the two overwrote each other's output. It lives in the Windows repository.
+> `PROVENANCE.md` has the commands for reading it out of the history.
 
 Tauri picks where the window loads from by a cargo feature: without
 `custom-protocol` the app is a *dev* build and points at the dev server, with
@@ -213,42 +212,25 @@ a plain `cargo build --release` produces an app that launches, sits there
 looking healthy, and shows a connection-refused page. Nothing about the build
 says so.
 
-So `custom-protocol` is a **default feature** here, and `npm run app` turns it
-back off for hot reload. A test asserts a built app isn't a dev build, because
+So `custom-protocol` is a **default feature** here, and `tauri android dev`
+turns it back off for hot reload. A test asserts a built app isn't a dev build, because
 "the process started" is not the same as "the app works" — which is exactly the
 mistake that put that error page on screen for a while.
 
+Building and installing is **Getting it** above — `tools\android-build.ps1`,
+which does the whole run. There is no second way to do it from here now that
+the Windows shell has gone.
 
-```bash
-npm install && npm --prefix ui install
-```
-
-```bash
-npm run app
-```
-
-That builds the Rust core and opens the desktop window. For UI work alone,
-`npm run dev` serves the interface at <http://localhost:1420> with a canvas-based
-engine standing in for the Rust one, so every screen works in a plain browser.
-
-```bash
-npm run app:build
-```
-
-produces `target/release/bundle/nsis/Kitbox_<version>_x64-setup.exe` — about
-8.7 MB, a per-user install needing no administrator.
-
-The first run of this downloads NSIS and one helper DLL from the Tauri
-project's own releases, verifies their hashes and caches them. That is build
-tooling rather than anything the app ships with.
+For interface work alone, `npm run dev` serves it at
+<http://localhost:1420> with a canvas-based engine standing in for the Rust
+one, so every screen works in a plain browser without a phone attached.
 
 A note for anyone changing the layout: `beforeBuildCommand` and
-`beforeDevCommand` run from the directory the Tauri CLI was invoked in, which
-the npm scripts make `apps/desktop` — *not* `src-tauri`, where
-`frontendDist` is resolved from. The two are relative to different places and
-looked consistent while both were wrong. Neither had ever been run until the
-first real bundle build, which failed instantly on a path three levels up
-instead of two.
+`beforeDevCommand` run from the directory the Tauri CLI was invoked in, while
+`frontendDist` is resolved from `src-tauri`. The two are relative to
+different places and will look consistent while both are wrong — which is how
+they were, until the first real bundle build failed instantly on a path three
+levels up instead of two.
 
 ## The command line
 
@@ -305,7 +287,7 @@ you've made.
 crates/mt-core      engines, the size solver, quality scoring — no platform deps
 crates/mt-store     SQLite index over a content-addressed blob store
 crates/mt-cli       the engines without a window; also the test harness
-apps/desktop        Tauri 2 shell: window, paths, history wiring
+apps/android        Tauri 2 shell: the activity, JNI, paths, history wiring
 ui                  React + TypeScript, Kitbox design system
 design              the reference screens the UI is built from
 ```
