@@ -205,6 +205,28 @@ does not come through the interface — a share from Gallery, most obviously.
 > the two overwrote each other's output. It lives in the Windows repository.
 > `PROVENANCE.md` has the commands for reading it out of the history.
 
+### How old a phone this has to run on
+
+`minSdk` is 29, and Android 10 shipped with **WebView 74**. That is usually
+updated through Play long before anyone installs this — the test phone here
+has WebView 157 — but a device that never got those updates is still one the
+manifest promises to run on.
+
+Vite used to build for `chrome110`. On a stock `api29` emulator the result
+was a window that opened with the right title and **nothing in it**: the
+bundle used `??`, Chrome 74 could not parse the file, and not one line of it
+ran. No error on screen, nothing in logcat. The build is now `chrome74`, and
+`the_build_targets_a_webview_the_oldest_phone_actually_has` reads `minSdk`
+out of the Gradle file and the target out of the Vite config and fails if
+they ever drift apart again.
+
+One thing that target cannot fix: **`gap` on a flex container does nothing
+before Chrome 84**, and this interface uses it everywhere. Measured on the
+same emulator, a 40px flex gap comes out 0 while a 40px *grid* gap comes out
+40. So on a never-updated Android 10 or 11 phone every screen works and runs,
+and everything on it sits closer together than it should. Worth knowing
+before deciding whether 29 is still the right floor.
+
 Tauri picks where the window loads from by a cargo feature: without
 `custom-protocol` the app is a *dev* build and points at the dev server, with
 it the frontend is baked into the binary. The usual default is off, which means

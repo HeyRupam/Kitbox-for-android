@@ -5719,6 +5719,67 @@ mod tests {
         assert_eq!(field.get("kind").and_then(|v| v.as_str()), Some("text"));
     }
 
+    /// The build target has to be a WebView the oldest allowed phone has.
+    ///
+    /// These two numbers live in different files in different languages and
+    /// have no reason to be read together, which is how they drifted: Vite
+    /// targeted `chrome110` while the manifest said `minSdk = 29`, and
+    /// Android 10 shipped WebView 74. The bundle used `??`, Chrome 74 could
+    /// not parse it, and the app opened a blank window with a correct title
+    /// and nothing in logcat — the worst shape a bug can have.
+    ///
+    /// This cannot check that the code only calls APIs that old WebView has;
+    /// nothing cheap can. It checks the part that silently went wrong.
+    #[test]
+    fn the_build_targets_a_webview_the_oldest_phone_actually_has() {
+        // What each Android release shipped with, before Play updated it.
+        const SHIPPED_WITH: &[(u32, u32)] =
+            &[(29, 74), (30, 83), (31, 93), (32, 98), (33, 107), (34, 117)];
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let gradle_path = root.join("gen/android/app/build.gradle.kts");
+        let vite_path = root.join("../../../ui/vite.config.ts");
+        let (Ok(gradle), Ok(vite)) =
+            (std::fs::read_to_string(&gradle_path), std::fs::read_to_string(&vite_path))
+        else {
+            eprintln!("skipping: need both {} and {}", gradle_path.display(), vite_path.display());
+            return;
+        };
+
+        let min_sdk: u32 = gradle
+            .split("minSdk")
+            .nth(1)
+            .and_then(|rest| rest.split('\n').next())
+            .and_then(|line| line.trim_start_matches([' ', '=']).trim().parse().ok())
+            .expect("minSdk in build.gradle.kts");
+
+        let target: u32 = vite
+            .split("target:")
+            .nth(1)
+            .and_then(|rest| rest.split('"').nth(1))
+            .and_then(|value| value.strip_prefix("chrome").map(str::to_owned))
+            .and_then(|n| n.parse().ok())
+            .expect("a `target: \"chromeNN\"` in vite.config.ts");
+
+        let shipped = SHIPPED_WITH
+            .iter()
+            .find(|(sdk, _)| *sdk == min_sdk)
+            .map(|(_, chrome)| *chrome)
+            .unwrap_or_else(|| {
+                panic!(
+                    "minSdk is {min_sdk} and this test does not know what WebView that
+                        shipped with — add it to SHIPPED_WITH"
+                )
+            });
+
+        assert!(
+            target <= shipped,
+            "the frontend is built for Chrome {target}, but minSdk {min_sdk} phones can have \
+             WebView {shipped}. The bundle will not parse there and the app will open a blank \
+             window. Either lower the Vite target or raise minSdk."
+        );
+    }
+
     #[test]
     fn every_command_the_ui_calls_is_registered() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
