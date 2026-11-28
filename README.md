@@ -75,8 +75,18 @@ keyPassword=...
 
 Both the `.jks` and the `.properties` are ignored by git and must stay that
 way. The key is not just this build's signature: Android will refuse any
-future update that is not signed by the same one, so losing it or leaking it
-both end the app.
+future update that is not signed by the same one.
+
+How much that matters depends on where the app goes. If you hand out the APK
+yourself, losing the key ends the app — nobody who installed it can update,
+they have to uninstall and lose their history. Google Play is gentler: new
+apps enrol in Play App Signing, Google holds the app signing key, you sign
+uploads with a separate upload key, and a lost upload key can be reset by
+asking them.
+
+**No key exists yet**, and nothing here needs one until someone other than
+you installs the app. `WHATS-LEFT.md` says so in one place rather than
+leaving you to infer it from the absence of a file.
 
 ## What works today
 
