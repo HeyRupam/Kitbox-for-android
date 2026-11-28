@@ -1284,21 +1284,43 @@ detail, not recovered detail. Excellent on a portrait or a logo; misleading on
 anything read as evidence — a face, a plate, a serial number. Every report says
 so.
 
-### The cost, measured not guessed
+### The cost, measured on the thing it runs on
 
-About **125 seconds per megapixel of input** on this machine at 16 threads,
-measured across four tile sizes before any code was written around it. A
-200×230 form photo is six seconds. A 12-megapixel phone photo would be
-twenty-five minutes.
+It was measured before — **125 seconds per megapixel** across four tile sizes
+— but on a desktop at 16 threads, which is not what this app runs on and not
+what the rayon cap allows it anyway. On a phone the same figure is **479
+seconds per megapixel**, plus **1.2 seconds** paid once whatever the size. The
+old number promised a 128×96 picture in 1.5 seconds; a Galaxy S25 FE takes
+6.7 and an emulated x86_64 core takes 25.
+
+And per megapixel *of what the model sees*, which is not the picture. Tiles
+are grown by a 16px margin that is processed and thrown away, so a picture in
+more than one tile costs up to half as much again as its own area — 1,557,504
+pixels of work for a 1,048,576-pixel image. Estimating by area alone was wrong
+twice over.
+
+A 200×230 form photo is about thirty seconds. A megapixel is twelve minutes.
+A 12-megapixel phone photo would be two and a half hours, which is why it is
+refused.
+
+The constants are measured on a Galaxy S25 FE, arm64, Android 16, two passes
+at each of four sizes — the passes agreed, so there is no warm-up hidden in
+the first one. The fit is within 11% at the smallest size and under 1% at the
+two largest, and a test in `upscale.rs` holds the estimate to those
+measurements. A slower phone will take longer; the number describes a phone
+rather than a workstation, which is the right way round here.
 
 That is not a thing to let someone start by accident, so the model path refuses
 above about 1.1 megapixels — with the arithmetic in the message, not just a no:
 
 ```
-this picture is 3.0 megapixels, and reconstruction would take about 6 minutes.
+this picture is 3.0 megapixels, and reconstruction would take about 37 minutes.
 Crop it, or shrink it below 1.1 megapixels first — or use Sharpen, which has
 no limit.
 ```
+
+That number used to read "6 minutes", from the same estimate that was wrong
+everywhere else. The refusal was right; what it said about the wait was not.
 
 The screen quotes the wait for *your* picture before the button is pressed.
 

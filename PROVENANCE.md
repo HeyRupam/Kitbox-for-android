@@ -28,12 +28,29 @@ git diff --stat 873005f -- crates/mt-core crates/mt-store
 git show 873005f:ui/src/screens/Compress.tsx
 ```
 
-The expected answer to the second one, for most of the port, is **one file**:
-`crates/mt-core/src/engine/image/watermark.rs`, which gains two Android font
-paths to its `FONT_CANDIDATES` list. That list is strings the shell resolves,
-not filesystem access, so the crate keeps its no-platform-dependencies rule.
-If that command ever shows more than it should, something has gone wrong and
-this is how you find out.
+The expected answer to the second one is **two files**, and no more:
+
+* `crates/mt-core/src/engine/image/watermark.rs` gains two Android font paths
+  in its `FONT_CANDIDATES` list. That list is strings the shell resolves, not
+  filesystem access, so the crate keeps its no-platform-dependencies rule.
+* `crates/mt-core/src/engine/image/upscale.rs` has its cost estimate
+  rewritten. The old one was area times a constant measured on a 16-thread
+  desktop, and it was wrong twice: it ignored the margins the tiler feeds the
+  model, and the constant described hardware this app never runs on. It
+  promised 1.5 seconds for a picture that takes a phone 6.7. The new
+  constants were measured on a Galaxy S25 FE and a test holds them to those
+  measurements.
+
+  This one is not an Android-only change — the estimate was wrong on Windows
+  too, by less — so it is a fix the frozen repo would want if it ever
+  unfreezes.
+
+`crates/mt-store/src/lib.rs` differs too, and for the same reason: `ef9b7a6`
+stopped retention sweeping the gallery it was tidying. That bug was never
+about Android either; the Windows repo fixed it separately.
+
+If that command ever shows more than those three files, something has gone
+wrong and this is how you find out.
 
 ## What was removed, and when
 
